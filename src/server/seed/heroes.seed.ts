@@ -183,18 +183,21 @@ export function inferDefaultTraits(roles: HeroRole[], lanes: Lane[]): CompTrait[
 }
 
 export const SEED_HEROES: HeroRecord[] = RAW_HERO_SEEDS.map(
-  ([slug, name, roles, lanes, traits, winRate = 51.0, banRate = 10, globalNote = ''], index) => ({
-    id: index + 1,
-    slug: slug === 'akash' ? 'akai' : slug === 'lilya' ? 'lylia' : slug,
-    name,
-    roles,
-    lanes,
-    portraitUrl: '',
-    traits,
-    globalNote,
-    winRate,
-    banRate,
-  })
+  ([slug, name, roles, lanes, traits, winRate = 51.0, banRate = 10, globalNote = ''], index) => {
+    const normalizedSlug = slug === 'akash' ? 'akai' : slug === 'lilya' ? 'lylia' : slug;
+    return {
+      id: index + 1,
+      slug: normalizedSlug,
+      name,
+      roles,
+      lanes,
+      portraitUrl: `/assets/heroes/${normalizedSlug}.png`,
+      traits,
+      globalNote,
+      winRate,
+      banRate,
+    };
+  }
 );
 
 export const SEED_COUNTERS: CounterEdge[] = [

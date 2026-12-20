@@ -79,7 +79,9 @@ function normalizeRemoteHero(raw: Record<string, unknown>, seedFallback?: HeroRe
   const remoteRoles = normalizeRoles(raw.roles ?? raw.role);
   const remoteLanes = normalizeLanes(raw.lanes ?? raw.lane);
   const roles = remoteRoles.length > 0 ? remoteRoles : seedFallback?.roles ?? ['Fighter'];
-  const lanes = remoteLanes.length > 0 ? remoteLanes : seedFallback?.lanes ?? ['EXP'];
+  // Union with curated pro flex lanes so a single-lane remote listing never erases flex data
+  const unionLanes = Array.from(new Set<Lane>([...(seedFallback?.lanes ?? []), ...remoteLanes]));
+  const lanes: Lane[] = unionLanes.length > 0 ? unionLanes : ['EXP'];
 
   const portraitCandidate =
     raw.portraitUrl ?? raw.icon ?? raw.image ?? raw.avatar ?? raw.portrait ?? raw.head_icon;
@@ -107,6 +109,15 @@ function normalizeRemoteHero(raw: Record<string, unknown>, seedFallback?: HeroRe
   };
 }
 
+/**
+ * Only keys describing heroes that BEAT the target are read. `counters` is treated as
+ * "countered by" per the MLBBDex /counters endpoint description; keys such as
+ * `strong_against` / `good_against` (heroes the target beats) are deliberately ignored.
+ */
+const COUNTERED_BY_KEYS = ['counters', 'countered_by', 'counteredBy', 'weak_against', 'weakAgainst', 'bad_against'];
+
+const COUNTER_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 function normalizeRemoteCounters(targetSlug: string, payload: unknown): CounterEdge[] {
   const root =
     payload && typeof payload === 'object' && 'data' in (payload as Record<string, unknown>)
@@ -116,9 +127,7 @@ function normalizeRemoteCounters(targetSlug: string, payload: unknown): CounterE
   const listCandidates: unknown[] = Array.isArray(root)
     ? root
     : root && typeof root === 'object'
-      ? (toArray((root as Record<string, unknown>).counters)
-          .concat(toArray((root as Record<string, unknown>).countered_by))
-          .concat(toArray((root as Record<string, unknown>).weak_against)))
+      ? COUNTERED_BY_KEYS.flatMap((key) => toArray((root as Record<string, unknown>)[key]))
       : [];
 
   const edges: CounterEdge[] = [];
@@ -135,9 +144,9 @@ function normalizeRemoteCounters(targetSlug: string, payload: unknown): CounterE
             : '';
     if (!rawSlug || rawSlug === targetSlug) continue;
 
-    const rawGap =
-      parseNumber(obj.win_rate_gap ?? obj.winRateGap ?? obj.score ?? obj.delta ?? obj.advantage) ?? 2.5;
-    if (rawGap <= 0) continue;
+    const rawGap = parseNumber(obj.win_rate_gap ?? obj.winRateGap ?? obj.score ?? obj.delta ?? obj.advantage);
+    // Never fabricate a win-rate gap: skip entries without a real positive numeric delta
+    if (rawGap === undefined || rawGap <= 0) continue;
 
     edges.push({
       heroSlug: targetSlug,
@@ -187,7 +196,10 @@ export function createMlbbDexService({
     for (const remote of remoteHeroes) {
       merged.set(remote.slug, remote);
     }
-    return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(merged.values())
+      // Local bundled portraits fill any hero (remote or seed) still missing an image
+      .map((hero) => (hero.portraitUrl ? hero : { ...hero, portraitUrl: `/assets/heroes/${hero.slug}.png` }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   function readCachedHeroes(): { heroes: HeroRecord[]; syncedAt: string } | null {
@@ -311,15 +323,26 @@ export function createMlbbDexService({
     return Array.from(map.values());
   }
 
-  async function getCountersForHero(slug: string): Promise<CounterEdge[]> {
+  async function getCountersForHero(
+    slug: string,
+    options: { force?: boolean } = {}
+  ): Promise<CounterEdge[]> {
     const normalizedSlug = slugify(slug);
     const cacheFile = path.join(countersCacheDir, `${normalizedSlug}.json`);
+    let staleCache: CounterEdge[] | null = null;
 
     try {
       if (fs.existsSync(cacheFile)) {
-        const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as { counters?: CounterEdge[] };
+        const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as {
+          syncedAt?: string;
+          counters?: CounterEdge[];
+        };
         if (Array.isArray(cached.counters) && cached.counters.length > 0) {
-          return cached.counters;
+          const age = Date.now() - new Date(cached.syncedAt ?? 0).getTime();
+          if (!options.force && age < COUNTER_CACHE_TTL_MS) {
+            return cached.counters;
+          }
+          staleCache = cached.counters;
         }
       }
     } catch {
@@ -341,7 +364,21 @@ export function createMlbbDexService({
       // Fall back to curated pro seed counters below
     }
 
-    return SEED_COUNTERS.filter((e) => e.heroSlug === normalizedSlug);
+    return staleCache ?? SEED_COUNTERS.filter((e) => e.heroSlug === normalizedSlug);
+  }
+
+  /** Pre-match bulk prefetch so coaches can cache matchup data before an offline venue. */
+  async function prefetchAllCounters(
+    slugs: string[],
+    concurrency = 6
+  ): Promise<{ fetched: number; counters: CounterEdge[] }> {
+    let fetched = 0;
+    for (let i = 0; i < slugs.length; i += concurrency) {
+      const batch = slugs.slice(i, i + concurrency);
+      const results = await Promise.all(batch.map((s) => getCountersForHero(s, { force: true })));
+      fetched += results.filter((r) => r.length > 0).length;
+    }
+    return { fetched, counters: getAllCachedAndSeedCounters() };
   }
 
   return {
@@ -349,5 +386,6 @@ export function createMlbbDexService({
     syncHeroesFromRemote,
     getCountersForHero,
     getAllCachedAndSeedCounters,
+    prefetchAllCounters,
   };
 }
