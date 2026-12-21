@@ -107,6 +107,42 @@ export async function saveHeroOverride(
   }
 }
 
+export interface CounterSaveInput {
+  heroSlug: string;
+  counterHeroSlug: string;
+  score: number;
+  note?: string;
+}
+
+/** Upsert a coach counter edge; returns the full merged counter list from the server. */
+export async function saveCounter(input: CounterSaveInput): Promise<CounterEdge[] | null> {
+  try {
+    const data = await requestJson<{ counters: CounterEdge[] }>('/api/counters', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+    return Array.isArray(data.counters) ? data.counters : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remove a counter edge (tombstones seed/API edges); returns the merged list. */
+export async function deleteCounter(
+  heroSlug: string,
+  counterHeroSlug: string
+): Promise<CounterEdge[] | null> {
+  try {
+    const data = await requestJson<{ counters: CounterEdge[] }>(
+      `/api/counters/${encodeURIComponent(heroSlug)}/${encodeURIComponent(counterHeroSlug)}`,
+      { method: 'DELETE' }
+    );
+    return Array.isArray(data.counters) ? data.counters : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createScoutingProfile(
   input: Omit<TeamScoutingProfile, 'id' | 'updatedAt'>
 ): Promise<TeamScoutingProfile> {
