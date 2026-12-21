@@ -6,7 +6,7 @@ import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
 import { ALL_ROLES, type CounterEdge, type HeroRecord, type HeroRole } from '@shared/types';
-import { cn } from '@/lib/utils';
+import { cn, matchesHeroQuery, normalizeSearchText } from '@/lib/utils';
 import { LaneIconRow } from './LaneIcon';
 import type { CounterSaveInput } from '../api';
 
@@ -98,7 +98,7 @@ export function HeroCounterManager({
     const q = query.trim().toLowerCase();
     return heroes.filter((h) => {
       if (roleFilter !== 'ALL' && !h.roles.includes(roleFilter)) return false;
-      if (q && !h.name.toLowerCase().includes(q) && !h.slug.includes(q)) return false;
+      if (q && !matchesHeroQuery(h, q)) return false;
       return true;
     });
   }, [heroes, query, roleFilter]);
@@ -109,11 +109,15 @@ export function HeroCounterManager({
   );
 
   const filteredList = useMemo(() => {
-    const q = listQuery.trim().toLowerCase();
+    const q = normalizeSearchText(listQuery);
     return counters.filter((e) => {
       if (listSource === 'coach' && e.source !== 'coach') return false;
       if (listSource === 'api' && e.source === 'coach') return false;
-      if (q && !nameOf(e.heroSlug).toLowerCase().includes(q) && !nameOf(e.counterHeroSlug).toLowerCase().includes(q)) {
+      if (
+        q &&
+        !normalizeSearchText(nameOf(e.heroSlug)).includes(q) &&
+        !normalizeSearchText(nameOf(e.counterHeroSlug)).includes(q)
+      ) {
         return false;
       }
       return true;

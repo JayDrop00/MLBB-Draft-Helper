@@ -116,6 +116,38 @@ function normalizeRemoteHero(raw: Record<string, unknown>, seedFallback?: HeroRe
  */
 const COUNTERED_BY_KEYS = ['counters', 'countered_by', 'counteredBy', 'weak_against', 'weakAgainst', 'bad_against'];
 
+/** Rank tiers the live /counters payload nests relationships under; `all` is the aggregate. */
+const RANK_TIERS = ['all', 'epic', 'legend', 'mythic', 'honor', 'glory'] as const;
+
+/**
+ * Live payloads nest relationships under a rank tier (`{ all: { weak: [...] }, ... }`);
+ * older ones put them at the top level (`{ counters: [...] }`). `weak` lists the heroes
+ * that BEAT the target, so `advantage` is negative from the target's perspective and is
+ * converted to a positive score here — the downstream `rawGap <= 0` guard still drops
+ * entries with no real delta.
+ */
+function collectCounterCandidates(root: unknown): unknown[] {
+  if (!root || typeof root !== 'object' || Array.isArray(root)) return [];
+  const record = root as Record<string, unknown>;
+
+  const legacy = COUNTERED_BY_KEYS.flatMap((key) => toArray(record[key]));
+  if (legacy.length > 0) return legacy;
+
+  const tier = RANK_TIERS.find((name) => {
+    const section = record[name];
+    return !!section && typeof section === 'object' && Array.isArray((section as Record<string, unknown>).weak);
+  });
+  if (!tier) return [];
+
+  const weak = (record[tier] as Record<string, unknown>).weak as unknown[];
+  return weak.map((entry) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const obj = entry as Record<string, unknown>;
+    const advantage = Number(obj.advantage);
+    return Number.isFinite(advantage) ? { ...obj, score: Math.abs(advantage) } : entry;
+  });
+}
+
 /**
  * MLBBDex lists some heroes under a slug variant we already ship in the seed
  * roster (e.g. `chang-e` vs the seed's `change`), which renders the same hero
@@ -133,11 +165,7 @@ function normalizeRemoteCounters(targetSlug: string, payload: unknown): CounterE
       ? (payload as Record<string, unknown>).data
       : payload;
 
-  const listCandidates: unknown[] = Array.isArray(root)
-    ? root
-    : root && typeof root === 'object'
-      ? COUNTERED_BY_KEYS.flatMap((key) => toArray((root as Record<string, unknown>)[key]))
-      : [];
+  const listCandidates: unknown[] = Array.isArray(root) ? root : collectCounterCandidates(root);
 
   const edges: CounterEdge[] = [];
   for (const entry of listCandidates) {

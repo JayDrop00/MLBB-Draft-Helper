@@ -17,7 +17,7 @@ import {
   type Lane,
   type SyncStatus,
 } from '@shared/types';
-import { cn } from '@/lib/utils';
+import { cn, matchesHeroQuery } from '@/lib/utils';
 import { LaneIcon } from './LaneIcon';
 
 export interface HeroTraitsManagerProps {
@@ -42,7 +42,7 @@ export function HeroTraitsManager({
     const q = query.trim().toLowerCase();
     return heroes.filter((h) => {
       if (roleFilter !== 'ALL' && !h.roles.includes(roleFilter)) return false;
-      if (q && !h.name.toLowerCase().includes(q) && !h.slug.includes(q)) return false;
+      if (q && !matchesHeroQuery(h, q)) return false;
       return true;
     });
   }, [heroes, query, roleFilter]);

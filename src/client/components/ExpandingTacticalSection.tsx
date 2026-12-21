@@ -21,6 +21,7 @@ import { HeroAvatar } from './HeroAvatar';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { matchesHeroQuery } from '@/lib/utils';
 import {
   canCommitActiveWindow,
   getActiveWindow,
@@ -130,7 +131,7 @@ export function ExpandingTacticalSection({
     const q = searchQuery.trim().toLowerCase();
     return heroes.filter((hero) => {
       if (q) {
-        const matchName = hero.name.toLowerCase().includes(q) || hero.slug.includes(q);
+        const matchName = matchesHeroQuery(hero, q);
         const matchRole = hero.roles.some((r) => r.toLowerCase().includes(q));
         if (!matchName && !matchRole) return false;
       }
