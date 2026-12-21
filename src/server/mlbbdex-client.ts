@@ -116,6 +116,15 @@ function normalizeRemoteHero(raw: Record<string, unknown>, seedFallback?: HeroRe
  */
 const COUNTERED_BY_KEYS = ['counters', 'countered_by', 'counteredBy', 'weak_against', 'weakAgainst', 'bad_against'];
 
+/**
+ * MLBBDex lists some heroes under a slug variant we already ship in the seed
+ * roster (e.g. `chang-e` vs the seed's `change`), which renders the same hero
+ * twice. Dropping them here covers both the cache-read and the fresh-sync path,
+ * since each funnels through `mergeWithSeedRoster`, and the cache file is
+ * rewritten from that merged result so the entry cannot reappear on a re-sync.
+ */
+const REJECTED_REMOTE_SLUGS = new Set(['chang-e']);
+
 const COUNTER_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function normalizeRemoteCounters(targetSlug: string, payload: unknown): CounterEdge[] {
@@ -194,6 +203,7 @@ export function createMlbbDexService({
       merged.set(seedHero.slug, { ...seedHero });
     }
     for (const remote of remoteHeroes) {
+      if (REJECTED_REMOTE_SLUGS.has(remote.slug)) continue;
       merged.set(remote.slug, remote);
     }
     return Array.from(merged.values())
