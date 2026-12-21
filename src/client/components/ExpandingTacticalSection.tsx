@@ -40,6 +40,7 @@ import {
   type TurnIntelligence,
 } from '@shared/types';
 import { cn } from '@/lib/utils';
+import { LaneIcon, LaneIconRow } from './LaneIcon';
 
 const HERO_DRAG_MIME = 'application/x-mlbb-hero';
 
@@ -248,7 +249,11 @@ export function ExpandingTacticalSection({
 
             {intel.activeTeamComp.openLanes.length > 0 && (
               <Badge variant="outline" className="text-[#CBD5E1]">
-                Open Lanes: {intel.activeTeamComp.openLanes.join(' • ')}
+                <LaneIconRow
+                  lanes={intel.activeTeamComp.openLanes}
+                  size={12}
+                  label="Open Lanes:"
+                />
               </Badge>
             )}
           </div>
@@ -446,9 +451,7 @@ export function ExpandingTacticalSection({
                                       />
                                     )}
                                   </div>
-                                  <span className="block truncate text-[10px] text-[#94A3B8]">
-                                    {hero.lanes.join(' / ')}
-                                  </span>
+                                  <LaneIconRow lanes={hero.lanes} size={11} />
                                 </div>
                               </div>
 
@@ -566,8 +569,10 @@ export function ExpandingTacticalSection({
                               </Badge>
                             )}
                           </div>
-                          <p className="text-[11px] text-[#94A3B8]">
-                            {inspectedHero.roles.join(' / ')} • Lanes: {inspectedHero.lanes.join(', ')}
+                          <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#94A3B8]">
+                            <span>{inspectedHero.roles.join(' / ')}</span>
+                            <span aria-hidden="true">•</span>
+                            <LaneIconRow lanes={inspectedHero.lanes} size={13} label="Lanes:" />
                           </p>
                         </div>
                       </div>
@@ -650,7 +655,7 @@ export function ExpandingTacticalSection({
                         : 'border-[#1E2D4A] bg-[#0E1628] text-[#94A3B8] hover:text-[#F8FAFC]'
                     )}
                   >
-                    {lane === 'ALL' ? 'All Lanes' : lane}
+                    {lane === 'ALL' ? 'All Lanes' : <LaneIcon lane={lane} size={14} active={laneFilter === lane} />}
                   </button>
                 ))}
               </div>
@@ -727,8 +732,8 @@ export function ExpandingTacticalSection({
                     <span className="w-full truncate text-[11px] font-medium text-[#F8FAFC]">
                       {hero.name}
                     </span>
-                    <span className="w-full truncate text-[9px] text-[#64748B]">
-                      {isStaged ? 'STAGED' : hero.lanes.slice(0, 2).join('/')}
+                    <span className="flex w-full items-center justify-center gap-1 truncate text-[9px] text-[#64748B]">
+                      {isStaged ? 'STAGED' : <LaneIconRow lanes={hero.lanes.slice(0, 2)} size={11} />}
                     </span>
                   </button>
                 );

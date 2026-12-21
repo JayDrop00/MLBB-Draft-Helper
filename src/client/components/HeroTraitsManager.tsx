@@ -18,6 +18,7 @@ import {
   type SyncStatus,
 } from '@shared/types';
 import { cn } from '@/lib/utils';
+import { LaneIcon } from './LaneIcon';
 
 export interface HeroTraitsManagerProps {
   heroes: HeroRecord[];
@@ -192,7 +193,7 @@ export function HeroTraitsManager({
                             : 'border-[#1E2D4A] bg-[#060B16] text-[#64748B] hover:text-[#CBD5E1]'
                         )}
                       >
-                        {lane}
+                        <LaneIcon lane={lane} size={13} active={active} />
                       </button>
                     );
                   })}

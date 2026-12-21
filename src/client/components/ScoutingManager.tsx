@@ -24,6 +24,7 @@ import {
   type TeamScoutingProfile,
 } from '@shared/types';
 import { cn } from '@/lib/utils';
+import { LaneIcon } from './LaneIcon';
 
 export interface ScoutingManagerProps {
   heroes: HeroRecord[];
@@ -503,7 +504,7 @@ export function ScoutingManager({
                                       : 'border-[#1E2D4A] text-[#64748B]'
                                   )}
                                 >
-                                  {lane}
+                                  <LaneIcon lane={lane} size={13} active={active} />
                                 </button>
                               );
                             })}

@@ -12,6 +12,7 @@ import {
   type HeroRecord,
 } from '@shared/types';
 import { cn } from '@/lib/utils';
+import { LaneIconRow } from './LaneIcon';
 
 export interface UpperDraftArenaProps {
   state: DraftState;
@@ -267,8 +268,8 @@ export function UpperDraftArena({
                       <span className="w-full truncate text-[11px] font-semibold text-[#F8FAFC]">
                         {hero.name}
                       </span>
-                      <span className="w-full truncate text-[9px] text-[#94A3B8]">
-                        {hero.lanes.slice(0, 2).join('/')}
+                      <span className="flex w-full items-center justify-center gap-1 text-[9px] text-[#94A3B8]">
+                        <LaneIconRow lanes={hero.lanes.slice(0, 2)} size={11} />
                       </span>
                     </div>
                   ) : (
