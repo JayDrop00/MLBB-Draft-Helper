@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+﻿import { useMemo } from 'react';
 import { Search, X } from '@/components/icons';
 import { HeroAvatar } from '../HeroAvatar';
 import { Input } from '../ui/input';
@@ -47,13 +47,13 @@ export function HeroDirectory({
   return (
     <section
       aria-label="Hero Directory"
-      className="rounded-xl border border-[#2C405C] bg-[#121E32] p-4 sm:p-5"
+      className="rounded-xl border border-tactical-border bg-panel p-4 sm:p-5"
     >
       {/* Directory Header + Search + Role Filters */}
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="font-display text-base font-semibold text-[#EAF1FA]">Hero Directory</h2>
-          <p className="text-xs text-[#91A4BC]">
+          <h2 className="font-display text-base font-semibold text-ink-primary">Hero Directory</h2>
+          <p className="text-xs text-ink-secondary">
             Select a hero to explore its matchup relationships.
           </p>
         </div>
@@ -62,7 +62,7 @@ export function HeroDirectory({
           {/* Search Input with Clear Action */}
           <div className="relative w-full sm:w-64">
             <Search
-              className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#91A4BC]"
+              className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-secondary"
               aria-hidden="true"
             />
             <Input
@@ -70,14 +70,14 @@ export function HeroDirectory({
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="Search heroes..."
               aria-label="Search heroes in directory"
-              className="border-[#2C405C] bg-[#0A1220] pl-8 pr-8 text-[#EAF1FA] placeholder:text-[#91A4BC]/70"
+              className="border-tactical-border bg-canvas pl-8 pr-8 text-ink-primary placeholder:text-ink-secondary/70"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => onQueryChange('')}
                 aria-label="Clear search"
-                className="absolute right-2 top-2 cursor-pointer rounded text-[#91A4BC] hover:text-[#EAF1FA]"
+                className="absolute right-2 top-2 cursor-pointer rounded text-ink-secondary hover:text-ink-primary"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -97,8 +97,8 @@ export function HeroDirectory({
                   className={cn(
                     'cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
                     isActive
-                      ? 'border-[#36BCEB] bg-[#36BCEB]/15 text-[#36BCEB]'
-                      : 'border-[#2C405C] bg-[#0A1220] text-[#91A4BC] hover:border-[#36BCEB]/50 hover:text-[#EAF1FA]'
+                      ? 'border-ally bg-ally/15 text-ally'
+                      : 'border-tactical-border bg-canvas text-ink-secondary hover:border-ally/50 hover:text-ink-primary'
                   )}
                 >
                   {role === 'ALL' ? 'All' : role}
@@ -125,10 +125,10 @@ export function HeroDirectory({
               onClick={() => onSelectHero(hero.slug)}
               aria-pressed={isSelected}
               className={cn(
-                'group relative flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border p-2 text-center transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36BCEB]',
+                'group relative flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border p-2 text-center transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
                 isSelected
-                  ? 'border-[#36BCEB] bg-[#36BCEB]/15 ring-1 ring-[#36BCEB]/60'
-                  : 'border-[#2C405C]/70 bg-[#1B2C44]/60 hover:border-[#36BCEB]/60 hover:bg-[#1B2C44]'
+                  ? 'border-ally bg-ally/15 ring-1 ring-ally/60'
+                  : 'border-tactical-border/70 bg-elevated/60 hover:border-ally/60 hover:bg-elevated'
               )}
             >
               {totalEdges > 0 && (
@@ -137,8 +137,8 @@ export function HeroDirectory({
                   className={cn(
                     'font-mono-num absolute right-1.5 top-1.5 rounded px-1 py-0.5 text-[9px] font-semibold leading-none',
                     isSelected
-                      ? 'bg-[#36BCEB] text-[#0A1220]'
-                      : 'bg-[#0A1220]/90 text-[#91A4BC]'
+                      ? 'bg-ally text-canvas'
+                      : 'bg-canvas/90 text-ink-secondary'
                   )}
                 >
                   {totalEdges}
@@ -150,14 +150,14 @@ export function HeroDirectory({
                 size="lg"
                 className={cn(
                   'h-12 w-12 rounded-lg',
-                  isSelected && 'border-[#36BCEB]'
+                  isSelected && 'border-ally'
                 )}
               />
 
               <span
                 className={cn(
                   'w-full truncate text-[11px] font-semibold leading-tight',
-                  isSelected ? 'text-[#EAF1FA]' : 'text-[#EAF1FA]/90 group-hover:text-[#36BCEB]'
+                  isSelected ? 'text-ink-primary' : 'text-ink-primary/90 group-hover:text-ally'
                 )}
               >
                 {hero.name}
@@ -167,7 +167,7 @@ export function HeroDirectory({
         })}
 
         {filteredHeroes.length === 0 && (
-          <div className="col-span-full py-10 text-center text-xs text-[#91A4BC]">
+          <div className="col-span-full py-10 text-center text-xs text-ink-secondary">
             No heroes match your current search or role filter.
           </div>
         )}
