@@ -183,4 +183,35 @@ describe('ExpandingTacticalSection dual-slot scoped drag-and-drop (Review Focus 
     const hardCounterCards = screen.getAllByTestId(/^suggested-hero-hardCounter-/);
     expect(hardCounterCards.length).toBeGreaterThan(3);
   });
+
+  it('focuses hero search on "/" shortcut (guarded inside inputs), clears on Escape, shows Clear Filters empty state, and toggles the Scouting/Inspector strip', () => {
+    render(<Harness startAtDoublePick={false} />);
+
+    const searchInput = screen.getByLabelText(/Search heroes/i) as HTMLInputElement;
+    expect(document.activeElement).not.toBe(searchInput);
+
+    // Pressing "/" focuses hero search input
+    fireEvent.keyDown(window, { key: '/' });
+    expect(document.activeElement).toBe(searchInput);
+
+    // Typing a nonexistent query reveals empty state with Clear Filters button
+    fireEvent.change(searchInput, { target: { value: 'zzzz-not-a-hero' } });
+    expect(screen.getByText(/No heroes match your current filters/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Clear Filters/i }));
+    expect(searchInput.value).toBe('');
+
+    // Pressing Escape while focused on search clears query
+    fireEvent.change(searchInput, { target: { value: 'fanny' } });
+    expect(searchInput.value).toBe('fanny');
+    fireEvent.keyDown(searchInput, { key: 'Escape', bubbles: true });
+    expect(searchInput.value).toBe('');
+
+    // Scouting/Inspector strip is expanded by default and can collapse & re-expand
+    expect(screen.getByText(/Pre-Match Scouting Reminders/i)).toBeInTheDocument();
+    const toggleBtn = screen.getByRole('button', { name: /Toggle scouting and hero inspector/i });
+    fireEvent.click(toggleBtn);
+    expect(screen.queryByText(/Pre-Match Scouting Reminders/i)).not.toBeInTheDocument();
+    fireEvent.click(toggleBtn);
+    expect(screen.getByText(/Pre-Match Scouting Reminders/i)).toBeInTheDocument();
+  });
 });

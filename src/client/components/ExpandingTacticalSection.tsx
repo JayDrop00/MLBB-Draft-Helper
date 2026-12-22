@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   GripVertical,
   Layers,
@@ -83,7 +85,10 @@ export function ExpandingTacticalSection({
   const [inspectedSlug, setInspectedSlug] = useState<string | null>(null);
   const [dragOverSlot, setDragOverSlot] = useState<number | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showInspectorStrip, setShowInspectorStrip] = useState(true);
   const [confirmedSlugs, setConfirmedSlugs] = useState<[string | null, string | null]>([null, null]);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeWindow = getActiveWindow(state);
   const heroMap = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes]);
@@ -111,21 +116,31 @@ export function ExpandingTacticalSection({
     [isOurTurn, ourProfile, enemyProfile]
   );
 
-  // Keyboard Enter shortcut to commit when active drop slots are filled (unless typing in an input or focused on a button/link)
+  // Keyboard shortcuts:
+  // - Enter commits when active drop slots are filled (never when focused on an input/button/link)
+  // - "/" focuses the hero search box (never when typing in an input/textarea/select)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
-      if (
+      const isTextControl =
         tag === 'INPUT' ||
         tag === 'TEXTAREA' ||
         tag === 'SELECT' ||
-        tag === 'BUTTON' ||
-        tag === 'A' ||
-        target?.isContentEditable
-      ) {
+        Boolean(target?.isContentEditable);
+
+      if (e.key === '/' && !isTextControl && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (searchInputRef.current) {
+          e.preventDefault();
+          searchInputRef.current.focus();
+        }
         return;
       }
+
+      if (isTextControl || tag === 'BUTTON' || tag === 'A') {
+        return;
+      }
+
       if (e.key === 'Enter' && canCommit) {
         e.preventDefault();
         onCommit();
@@ -141,6 +156,19 @@ export function ExpandingTacticalSection({
     if (firstStaged && heroMap.has(firstStaged)) return heroMap.get(firstStaged)!;
     return intel.buckets[0]?.candidates[0]?.hero ?? null;
   }, [inspectedSlug, heroMap, state.stagedSlots, intel.buckets]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    laneFilter !== 'ALL' ||
+    traitFilter !== 'ALL' ||
+    scoutedOnly;
+
+  function clearAllFilters() {
+    setSearchQuery('');
+    setLaneFilter('ALL');
+    setTraitFilter('ALL');
+    setScoutedOnly(false);
+  }
 
   const filteredHeroes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -193,14 +221,14 @@ export function ExpandingTacticalSection({
     return (
       <section
         aria-label="Draft Summary Section"
-        className="mx-auto max-w-[1800px] p-4"
+        className="mx-auto w-full max-w-[1800px] p-4"
       >
-        <div className="rounded-xl border border-[#10B981]/40 bg-[#0E1628] p-6 text-center">
-          <h2 className="font-display text-lg font-bold text-[#F8FAFC]">
+        <div className="rounded-xl border border-positive/45 border-t-2 border-t-positive bg-panel p-6 text-center">
+          <h2 className="font-display text-lg font-bold text-ink-primary">
             All 20 Tournament Turns Locked
           </h2>
-          <p className="mt-1 text-xs text-[#94A3B8]">
-            Review both 6-trait team compositions above, use Undo to explore alternate branches, or click Save in the top bar to log this draft.
+          <p className="mt-1 text-xs text-ink-secondary">
+            Review both 6-trait team compositions above, use Undo to explore alternate branches, or click Save in the match bar to log this draft.
           </p>
         </div>
       </section>
@@ -257,34 +285,34 @@ export function ExpandingTacticalSection({
   return (
     <section
       aria-label="Turn-Reactive Tactical Expanding Workspace"
-      className="mx-auto flex max-w-[1800px] flex-1 flex-col px-3 py-2.5"
+      className="mx-auto flex w-full max-w-[1800px] flex-1 flex-col px-3 py-2"
     >
       <div
         data-testid="expanding-workspace-layout"
         data-active-side={isOurTurn ? 'left' : 'right'}
         className={cn(
-          'flex flex-1 flex-col overflow-hidden rounded-xl border bg-[#0E1628] transition-colors',
+          'flex flex-1 flex-col overflow-hidden rounded-xl border bg-panel transition-colors duration-150',
           isOurTurn
-            ? 'border-[#38BDF8]/45 lg:flex-row'
-            : 'border-[#F43F5E]/45 lg:flex-row-reverse'
+            ? 'border-ally/45 lg:flex-row'
+            : 'border-enemy/45 lg:flex-row-reverse'
         )}
       >
         {/* ACTIVE HERO SLOT COLUMN (Left on Our Turn, Swapped to Right on Enemy Turn) */}
         <div
           data-testid="active-slot-column"
           className={cn(
-            'flex shrink-0 flex-col gap-3 bg-[#080F20] p-3 lg:w-[270px] xl:w-[290px]',
+            'flex shrink-0 flex-col gap-3 border-t-2 bg-canvas/85 p-3 lg:w-[260px] xl:w-[280px]',
             isOurTurn
-              ? 'border-b border-[#38BDF8]/25 lg:border-b-0 lg:border-r'
-              : 'border-b border-[#F43F5E]/25 lg:border-b-0 lg:border-l'
+              ? 'border-b border-t-ally border-b-ally/25 lg:border-b-0 lg:border-r lg:border-r-ally/25'
+              : 'border-b border-t-enemy border-b-enemy/25 lg:border-b-0 lg:border-l lg:border-l-enemy/25'
           )}
         >
           {/* Slot Column Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#1E2D4A] pb-2">
+          <div className="flex items-center justify-between gap-2 border-b border-tactical-border/80 pb-2">
             <Badge variant={isOurTurn ? 'ally' : 'enemy'} className="px-2 py-0.5 text-[11px] font-bold">
               {isOurTurn ? 'OUR TEAM' : 'ENEMY TEAM'}
             </Badge>
-            <span className="font-mono-num text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+            <span className="font-mono-num text-[10px] font-semibold uppercase tracking-wider text-ink-secondary">
               {phaseActionBadge}
             </span>
           </div>
@@ -293,7 +321,7 @@ export function ExpandingTacticalSection({
           <div
             data-testid="active-slots-container"
             data-slot-layout={isDoublePick ? 'double' : 'single-centered'}
-            className="flex flex-1 flex-col justify-center gap-4 py-2"
+            className="flex flex-1 flex-col justify-center gap-3.5 py-1"
           >
             {activeWindow.steps.map((step, slotOffset) => {
               const stagedSlug = state.stagedSlots[slotOffset] ?? null;
@@ -331,21 +359,21 @@ export function ExpandingTacticalSection({
                     draggable={Boolean(stagedSlug)}
                     onDragStart={(e) => stagedSlug && handleHeroDragStart(e, stagedSlug)}
                     className={cn(
-                      'relative flex flex-col justify-between rounded-xl border-2 p-3 transition-all',
-                      isDoublePick ? 'min-h-[144px]' : 'min-h-[172px]',
+                      'relative flex flex-col justify-between rounded-xl border-2 p-3 transition-all duration-150',
+                      isDoublePick ? 'min-h-[140px]' : 'min-h-[168px]',
                       isHovered
-                        ? 'border-[#F59E0B] bg-[#F59E0B]/15 ring-2 ring-[#F59E0B]/50'
+                        ? 'border-clock bg-clock/15 ring-2 ring-clock/50'
                         : isSlotConfirmed
-                          ? 'border-[#10B981] bg-[#10B981]/10'
+                          ? 'border-positive bg-positive/10'
                           : stagedHero
                             ? isOurTurn
-                              ? 'border-[#38BDF8] bg-[#162038]'
-                              : 'border-[#F43F5E] bg-[#162038]'
-                            : 'border-dashed border-[#334155] bg-[#060B16]/85'
+                              ? 'border-ally bg-elevated'
+                              : 'border-enemy bg-elevated'
+                            : 'border-dashed border-tactical-border bg-panel/70'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-num text-[10px] font-semibold uppercase tracking-wider text-[#F59E0B]">
+                      <span className="font-mono-num text-[10px] font-semibold uppercase tracking-wider text-clock">
                         {slotLabel}
                       </span>
                       {stagedHero ? (
@@ -353,35 +381,36 @@ export function ExpandingTacticalSection({
                           type="button"
                           onClick={() => onClearSlot(slotOffset)}
                           aria-label={`Clear ${slotLabel}`}
-                          className="rounded p-1 text-[#94A3B8] hover:bg-[#0E1628] hover:text-[#F8FAFC] cursor-pointer"
+                          className="cursor-pointer rounded p-1 text-ink-secondary transition-colors hover:bg-canvas hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       ) : (
-                        <Sparkles className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+                        <Sparkles className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
                       )}
                     </div>
 
                     {stagedHero ? (
-                      <div className="my-2 flex flex-col items-center gap-2 text-center">
+                      <div className="my-1.5 flex flex-col items-center gap-2 text-center">
                         <HeroAvatar
                           hero={stagedHero}
                           size="lg"
                           banned={step.action === 'ban'}
+                          className="h-14 w-14 rounded-xl"
                         />
                         <div className="w-full min-w-0">
-                          <p className="truncate font-display text-sm font-bold text-[#F8FAFC]">
+                          <p className="truncate font-display text-sm font-bold text-ink-primary">
                             {stagedHero.name}
                           </p>
-                          <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] text-[#94A3B8]">
+                          <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] text-ink-secondary">
                             <span>{stagedHero.roles.join(' / ')}</span>
                             <LaneIconRow lanes={stagedHero.lanes.slice(0, 2)} size={12} />
                           </div>
                         </div>
                       </div>
                     ) : (
-                      <div className="my-auto flex flex-col items-center justify-center gap-1 py-4 text-center">
-                        <span className="text-xs font-medium text-[#CBD5E1]">
+                      <div className="my-auto flex flex-col items-center justify-center gap-1 py-3 text-center">
+                        <span className="text-xs font-medium text-ink-primary/90">
                           {step.action === 'ban'
                             ? 'Drop hero to ban'
                             : isDoublePick
@@ -390,8 +419,8 @@ export function ExpandingTacticalSection({
                                 : '2nd Hero'
                               : 'Drop hero to pick'}
                         </span>
-                        <span className="text-[11px] text-[#64748B]">
-                          Drag or click a hero
+                        <span className="text-[11px] text-ink-secondary">
+                          Drag or click any hero
                         </span>
                       </div>
                     )}
@@ -400,7 +429,7 @@ export function ExpandingTacticalSection({
                       <span
                         className={cn(
                           'text-[10px]',
-                          isSlotConfirmed ? 'font-semibold text-[#6EE7B7]' : 'text-[#64748B]'
+                          isSlotConfirmed ? 'font-semibold text-positive' : 'text-ink-secondary'
                         )}
                       >
                         {isSlotConfirmed
@@ -446,6 +475,12 @@ export function ExpandingTacticalSection({
                 <span>Swap 1st &amp; 2nd Hero</span>
               </Button>
             )}
+
+            {canCommit && (
+              <p className="text-center font-mono-num text-[10px] text-ink-secondary">
+                Press <kbd className="rounded border border-tactical-border bg-panel px-1 py-0.5 text-ink-primary">Enter</kbd> to lock
+              </p>
+            )}
           </div>
         </div>
 
@@ -454,23 +489,23 @@ export function ExpandingTacticalSection({
           data-testid="tactical-workspace-column"
           className="flex min-w-0 flex-1 flex-col"
         >
-          {/* Header of Hero/Buckets Container: Turn Status + Gap Alerts + Scouting Reminders + Tactical Inspector */}
+          {/* Header of Hero/Buckets Container: Turn Status + Gap Alerts + Collapsible Scouting & Inspector */}
           <div
             data-testid="expanding-turn-banner"
             className={cn(
-              'flex flex-col gap-2.5 border-b px-3.5 py-2.5',
+              'flex flex-col gap-2 border-b px-3.5 py-2',
               isOurTurn
-                ? 'border-[#38BDF8]/25 bg-gradient-to-r from-[#0284C7]/15 via-[#0E1628] to-[#0E1628]'
-                : 'border-[#F43F5E]/25 bg-gradient-to-r from-[#E11D48]/15 via-[#0E1628] to-[#0E1628]'
+                ? 'border-ally/25 bg-gradient-to-r from-ally-strong/15 via-panel to-panel'
+                : 'border-enemy/25 bg-gradient-to-r from-enemy-strong/15 via-panel to-panel'
             )}
           >
-            {/* Row 1: Turn Title, Gap Alerts, Open Lanes & Expand Toggle */}
+            {/* Row 1: Turn Title, Gap Alerts, Open Lanes & Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={isOurTurn ? 'ally' : 'enemy'} className="px-2 py-0.5 text-xs font-bold">
                   {isOurTurn ? 'OUR TURN' : 'ENEMY TURN'}
                 </Badge>
-                <h2 className="font-display text-sm font-bold tracking-tight text-[#F8FAFC]">
+                <h2 className="font-display text-sm font-bold tracking-tight text-ink-primary">
                   {sideTitle}
                 </h2>
 
@@ -486,7 +521,7 @@ export function ExpandingTacticalSection({
                 )}
 
                 {intel.activeTeamComp.openLanes.length > 0 && (
-                  <Badge variant="outline" className="text-[#CBD5E1]">
+                  <Badge variant="outline" className="text-ink-primary/85">
                     <LaneIconRow
                       lanes={intel.activeTeamComp.openLanes}
                       size={12}
@@ -496,141 +531,171 @@ export function ExpandingTacticalSection({
                 )}
               </div>
 
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setIsExpanded((v) => !v)}
-                aria-label={isExpanded ? 'Compact expanding section' : 'Expand tactical section'}
-                title={isExpanded ? 'Compact view' : 'Expand taller view'}
-              >
-                {isExpanded ? (
-                  <Minimize2 className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Maximize2 className="h-4 w-4" aria-hidden="true" />
-                )}
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setShowInspectorStrip((v) => !v)}
+                  aria-label="Toggle scouting and hero inspector"
+                  aria-expanded={showInspectorStrip}
+                >
+                  {showInspectorStrip ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {showInspectorStrip ? 'Hide Brief' : 'Show Brief'}
+                  </span>
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setIsExpanded((v) => !v)}
+                  aria-label={isExpanded ? 'Compact expanding section' : 'Expand tactical section'}
+                  title={isExpanded ? 'Compact view' : 'Expand taller view'}
+                >
+                  {isExpanded ? (
+                    <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
             </div>
 
-            {/* Row 2: Pre-Match Scouting Reminders & Inspected Hero Details inside Container Header */}
-            <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-[#1E2D4A] bg-[#060B16]/85 p-2.5 lg:grid-cols-2">
-              {/* Scouting Reminders */}
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FCD34D]">
-                  <ShieldAlert className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden="true" />
-                  <span className="font-display">Pre-Match Scouting Reminders</span>
+            {/* Row 2: Collapsible Pre-Match Scouting Reminders & Inspected Hero Details */}
+            {showInspectorStrip && (
+              <div className="grid grid-cols-1 gap-2 rounded-lg border border-tactical-border bg-canvas/85 p-2 lg:grid-cols-2">
+                {/* Scouting Reminders */}
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FCD34D]">
+                    <ShieldAlert className="h-3.5 w-3.5 text-clock" aria-hidden="true" />
+                    <span className="font-display">Pre-Match Scouting Reminders</span>
+                  </div>
+                  {intel.scoutingAlerts.length > 0 ? (
+                    <ul className="space-y-1 text-xs text-ink-primary/90">
+                      {intel.scoutingAlerts.map((note, idx) => (
+                        <li
+                          key={idx}
+                          className="rounded-md border border-tactical-border/80 bg-panel px-2 py-1 text-[11px]"
+                        >
+                          {note}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-ink-secondary">
+                      No scouting reminders triggered yet. Add team comfort picks and target bans in Pre-Match Scouting.
+                    </p>
+                  )}
                 </div>
-                {intel.scoutingAlerts.length > 0 ? (
-                  <ul className="space-y-1 text-xs text-[#CBD5E1]">
-                    {intel.scoutingAlerts.map((note, idx) => (
-                      <li
-                        key={idx}
-                        className="rounded border border-[#1E2D4A] bg-[#0E1628] px-2 py-1 text-[11px]"
-                      >
-                        {note}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-[11px] text-[#64748B]">
-                    No scouting reminders triggered yet. Add team comfort picks and target bans in Pre-Match Scouting.
-                  </p>
-                )}
-              </div>
 
-              {/* Candidate Tactical Inspector */}
-              <div className="flex flex-col justify-between gap-1.5 border-t border-[#1E2D4A] pt-2 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
-                {inspectedHero ? (
-                  <>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <HeroAvatar hero={inspectedHero} size="md" />
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <h4 className="font-display text-sm font-bold text-[#F8FAFC]">
-                              {inspectedHero.name}
-                            </h4>
-                            {inspectedHero.winRate !== undefined && (
-                              <Badge variant="positive" className="font-mono-num text-[10px]">
-                                {inspectedHero.winRate.toFixed(1)}% WR
-                              </Badge>
-                            )}
+                {/* Candidate Tactical Inspector */}
+                <div className="flex flex-col justify-between gap-1.5 border-t border-tactical-border/80 pt-2 lg:border-l lg:border-t-0 lg:pl-3 lg:pt-0">
+                  {inspectedHero ? (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <HeroAvatar hero={inspectedHero} size="md" />
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <h4 className="font-display text-sm font-bold text-ink-primary">
+                                {inspectedHero.name}
+                              </h4>
+                              {inspectedHero.winRate !== undefined && (
+                                <Badge variant="positive" className="font-mono-num text-[10px]">
+                                  {inspectedHero.winRate.toFixed(1)}% WR
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-secondary">
+                              <span>{inspectedHero.roles.join(' / ')}</span>
+                              <span aria-hidden="true">•</span>
+                              <LaneIconRow lanes={inspectedHero.lanes} size={13} label="Lanes:" />
+                            </p>
                           </div>
-                          <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#94A3B8]">
-                            <span>{inspectedHero.roles.join(' / ')}</span>
-                            <span aria-hidden="true">•</span>
-                            <LaneIconRow lanes={inspectedHero.lanes} size={13} label="Lanes:" />
-                          </p>
                         </div>
+
+                        {!unavailableSlugs.has(inspectedHero.slug) && (
+                          <Button
+                            variant="ally"
+                            size="xs"
+                            onClick={() => onStageNextSlot(inspectedHero.slug)}
+                          >
+                            Stage Next Slot
+                          </Button>
+                        )}
                       </div>
 
-                      {!unavailableSlugs.has(inspectedHero.slug) && (
-                        <Button
-                          variant="ally"
-                          size="xs"
-                          onClick={() => onStageNextSlot(inspectedHero.slug)}
-                        >
-                          Stage Next Slot
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1">
-                      {inspectedHero.traits.map((t) => (
-                        <Badge key={t} variant="default" className="text-[10px]">
-                          {COMP_TRAIT_LABELS[t]}
-                        </Badge>
-                      ))}
-                      {inspectedHero.globalNote && (
-                        <span className="truncate rounded border border-[#1E2D4A] bg-[#0E1628] px-2 py-0.5 text-[11px] text-[#CBD5E1]">
-                          {inspectedHero.globalNote}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-[#64748B]">
-                    Click or drag any hero to inspect traits, lanes, and coach notes.
-                  </p>
-                )}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {inspectedHero.traits.map((t) => (
+                          <Badge key={t} variant="default" className="text-[10px]">
+                            {COMP_TRAIT_LABELS[t]}
+                          </Badge>
+                        ))}
+                        {inspectedHero.globalNote && (
+                          <span className="truncate rounded-md border border-tactical-border bg-panel px-2 py-0.5 text-[11px] text-ink-primary/85">
+                            {inspectedHero.globalNote}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-ink-secondary">
+                      Click or drag any hero to inspect traits, lanes, and coach notes.
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Workspace Body: 3 Scrollable Suggestion Buckets on Top, Full-Width Hero List with Filters Below */}
-          <div className="flex flex-1 flex-col gap-3 p-3">
+          <div className="flex flex-1 flex-col gap-2.5 p-2.5">
             {/* 3 Scrollable Suggested Pick/Ban Buckets */}
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
               {intel.buckets.map((bucket) => {
                 const BucketIcon = BUCKET_ICONS[bucket.id];
+                const topBorderAccent =
+                  bucket.id === 'hardCounter'
+                    ? 'border-t-enemy'
+                    : bucket.id === 'flexPick'
+                      ? 'border-t-ally'
+                      : 'border-t-positive';
+                const iconColor =
+                  bucket.id === 'hardCounter'
+                    ? 'text-enemy'
+                    : bucket.id === 'flexPick'
+                      ? 'text-ally'
+                      : 'text-positive';
+
                 return (
                   <div
                     key={bucket.id}
                     data-testid={`suggestion-bucket-${bucket.id}`}
-                    className="flex flex-col rounded-lg border border-[#1E2D4A] bg-[#060B16]/85 p-2.5"
+                    className={cn(
+                      'flex flex-col rounded-xl border border-tactical-border border-t-2 bg-canvas/85 p-2.5',
+                      topBorderAccent
+                    )}
                   >
-                    <div className="mb-2 border-b border-[#1E2D4A] pb-1.5">
+                    <div className="mb-2 border-b border-tactical-border/75 pb-1.5">
                       <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
                           <BucketIcon
-                            className={cn(
-                              'h-3.5 w-3.5 shrink-0',
-                              bucket.id === 'hardCounter'
-                                ? 'text-[#F43F5E]'
-                                : bucket.id === 'flexPick'
-                                  ? 'text-[#38BDF8]'
-                                  : 'text-[#10B981]'
-                            )}
+                            className={cn('h-3.5 w-3.5 shrink-0', iconColor)}
                             aria-hidden="true"
                           />
-                          <h3 className="truncate font-display text-xs font-bold text-[#F8FAFC]">
+                          <h3 className="truncate font-display text-xs font-bold text-ink-primary">
                             {bucket.title}
                           </h3>
                         </div>
-                        <span className="font-mono-num shrink-0 rounded bg-[#0E1628] px-1.5 py-0.5 text-[10px] text-[#94A3B8]">
+                        <span className="font-mono-num shrink-0 rounded-md border border-tactical-border/80 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
                           {bucket.candidates.length}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-[#94A3B8]">
+                      <p className="mt-0.5 truncate text-[10px] text-ink-secondary">
                         {bucket.subtitle}
                       </p>
                     </div>
@@ -639,7 +704,7 @@ export function ExpandingTacticalSection({
                       data-testid={`bucket-scroll-${bucket.id}`}
                       className={cn(
                         'flex flex-col gap-1.5 overflow-y-auto pr-1',
-                        isExpanded ? 'max-h-[420px]' : 'max-h-[260px]'
+                        isExpanded ? 'max-h-[420px]' : 'max-h-[280px]'
                       )}
                     >
                       {bucket.candidates.map((candidate) => {
@@ -654,35 +719,35 @@ export function ExpandingTacticalSection({
                             onDragStart={(e) => handleHeroDragStart(e, hero.slug)}
                             onClick={() => setInspectedSlug(hero.slug)}
                             className={cn(
-                              'group flex flex-col gap-1.5 rounded-md border p-2 transition-colors cursor-grab active:cursor-grabbing',
+                              'group flex cursor-grab flex-col gap-1.5 rounded-lg border p-2 transition-colors duration-150 active:cursor-grabbing',
                               isInspected
-                                ? 'border-[#38BDF8]/60 bg-[#162038]'
-                                : 'border-[#1E2D4A] bg-[#0E1628] hover:border-[#334155] hover:bg-[#162038]/75'
+                                ? 'border-ally/65 bg-elevated'
+                                : 'border-tactical-border/80 bg-panel hover:border-ally/45 hover:bg-elevated/80'
                             )}
                           >
                             <div className="flex items-center justify-between gap-1.5">
                               <div className="flex items-center gap-2 overflow-hidden">
                                 <GripVertical
-                                  className="h-3.5 w-3.5 shrink-0 text-[#475569] group-hover:text-[#94A3B8]"
+                                  className="h-3.5 w-3.5 shrink-0 text-ink-muted group-hover:text-ink-secondary"
                                   aria-hidden="true"
                                 />
                                 <HeroAvatar hero={hero} size="sm" />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1">
-                                    <span className="truncate text-xs font-semibold text-[#F8FAFC]">
+                                    <span className="truncate text-xs font-semibold text-ink-primary">
                                       {hero.name}
                                     </span>
                                     {candidate.isMeta && (
                                       <span
                                         aria-label="Meta priority hero"
-                                        className="shrink-0 rounded border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#FBBF24]"
+                                        className="shrink-0 rounded border border-clock/45 bg-clock/15 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#FBBF24]"
                                       >
                                         Meta
                                       </span>
                                     )}
                                     {candidate.isComfort && (
                                       <Star
-                                        className="h-3 w-3 shrink-0 text-[#F59E0B]"
+                                        className="h-3 w-3 shrink-0 text-clock"
                                         aria-label="Scouted comfort hero"
                                       />
                                     )}
@@ -746,7 +811,7 @@ export function ExpandingTacticalSection({
                               {candidate.reasons.map((reason) => (
                                 <span
                                   key={reason}
-                                  className="rounded border border-[#1E2D4A] bg-[#060B16] px-1.5 py-0.5 text-[10px] font-medium text-[#CBD5E1]"
+                                  className="rounded border border-tactical-border/80 bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-primary/85"
                                 >
                                   {reason}
                                 </span>
@@ -761,30 +826,58 @@ export function ExpandingTacticalSection({
               })}
             </div>
 
-            {/* Bottom Full-Width Hero List with Filters */}
+            {/* Bottom Full-Width Hero List with Unified Filter Bar */}
             <div
               data-testid="hero-list-panel"
-              className="flex flex-col rounded-lg border border-[#1E2D4A] bg-[#060B16]/85 p-2.5"
+              className="flex flex-col rounded-xl border border-tactical-border bg-canvas/85 p-2.5"
             >
               {/* Search + Filters */}
-              <div className="mb-2 flex flex-col gap-2">
+              <div className="mb-2.5 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-[200px] flex-1">
+                  <div className="relative min-w-[210px] flex-1">
                     <Search
-                      className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#64748B]"
+                      className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-secondary"
                       aria-hidden="true"
                     />
                     <Input
+                      ref={searchInputRef}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search 125+ heroes or roles..."
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && searchQuery) {
+                          e.stopPropagation();
+                          setSearchQuery('');
+                        }
+                      }}
+                      placeholder="Search 125+ heroes or roles... (press /)"
                       aria-label="Search heroes"
-                      className="pl-8"
+                      className="pl-8 pr-8"
                     />
+                    {searchQuery ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear hero search"
+                        className="absolute right-2 top-2 cursor-pointer rounded text-ink-secondary hover:text-ink-primary"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <kbd
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2 top-1.5 rounded border border-tactical-border bg-panel px-1.5 py-0.5 font-mono-num text-[10px] text-ink-secondary"
+                      >
+                        /
+                      </kbd>
+                    )}
                   </div>
 
                   {/* Lane Tabs */}
-                  <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by lane">
+                  <div
+                    className="flex flex-wrap items-center gap-1"
+                    role="group"
+                    aria-label="Filter by lane"
+                  >
                     {(['ALL', ...ALL_LANES] as const).map((lane) => (
                       <button
                         key={lane}
@@ -792,13 +885,17 @@ export function ExpandingTacticalSection({
                         onClick={() => setLaneFilter(lane)}
                         aria-pressed={laneFilter === lane}
                         className={cn(
-                          'rounded border px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors',
+                          'cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
                           laneFilter === lane
-                            ? 'border-[#38BDF8] bg-[#0284C7]/25 text-[#7DD3FC]'
-                            : 'border-[#1E2D4A] bg-[#0E1628] text-[#94A3B8] hover:text-[#F8FAFC]'
+                            ? 'border-ally bg-ally/15 text-ally'
+                            : 'border-tactical-border bg-panel text-ink-secondary hover:border-ally/45 hover:text-ink-primary'
                         )}
                       >
-                        {lane === 'ALL' ? 'All Lanes' : <LaneIcon lane={lane} size={14} active={laneFilter === lane} />}
+                        {lane === 'ALL' ? (
+                          'All Lanes'
+                        ) : (
+                          <LaneIcon lane={lane} size={14} active={laneFilter === lane} />
+                        )}
                       </button>
                     ))}
                   </div>
@@ -809,14 +906,29 @@ export function ExpandingTacticalSection({
                     onClick={() => setScoutedOnly((v) => !v)}
                     aria-pressed={scoutedOnly}
                   >
-                    <Star className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden="true" />
+                    <Star className="h-3.5 w-3.5 text-clock" aria-hidden="true" />
                     <span>Scouted</span>
                   </Button>
+
+                  <span className="font-mono-num text-[11px] text-ink-secondary">
+                    {filteredHeroes.length}/{heroes.length}
+                  </span>
+
+                  {hasActiveFilters && (
+                    <Button variant="ghost" size="xs" onClick={clearAllFilters}>
+                      <X className="h-3 w-3" aria-hidden="true" />
+                      <span>Reset filters</span>
+                    </Button>
+                  )}
                 </div>
 
                 {/* Composition Trait Filter Chips */}
-                <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by composition trait">
-                  <Layers className="mr-0.5 h-3 w-3 text-[#64748B]" aria-hidden="true" />
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="group"
+                  aria-label="Filter by composition trait"
+                >
+                  <Layers className="mr-0.5 h-3 w-3 text-ink-secondary" aria-hidden="true" />
                   {(['ALL', ...ALL_COMP_TRAITS] as const).map((trait) => (
                     <button
                       key={trait}
@@ -824,10 +936,10 @@ export function ExpandingTacticalSection({
                       onClick={() => setTraitFilter(trait)}
                       aria-pressed={traitFilter === trait}
                       className={cn(
-                        'rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer transition-colors',
+                        'cursor-pointer rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
                         traitFilter === trait
-                          ? 'border-[#10B981] bg-[#10B981]/20 text-[#6EE7B7]'
-                          : 'border-[#1E2D4A] bg-[#0E1628] text-[#94A3B8] hover:text-[#F8FAFC]'
+                          ? 'border-positive bg-positive/15 text-positive'
+                          : 'border-tactical-border bg-panel text-ink-secondary hover:border-positive/45 hover:text-ink-primary'
                       )}
                     >
                       {trait === 'ALL' ? 'All Traits' : COMP_TRAIT_LABELS[trait]}
@@ -839,8 +951,8 @@ export function ExpandingTacticalSection({
               {/* Draggable Hero Grid */}
               <div
                 className={cn(
-                  'grid grid-cols-3 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-9',
-                  isExpanded ? 'max-h-[380px]' : 'max-h-[240px]'
+                  'grid grid-cols-3 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-6 md:grid-cols-8 xl:grid-cols-10',
+                  isExpanded ? 'max-h-[440px]' : 'max-h-[300px]'
                 )}
               >
                 {filteredHeroes.map((hero) => {
@@ -865,12 +977,12 @@ export function ExpandingTacticalSection({
                         }
                       }}
                       className={cn(
-                        'relative flex flex-col items-center gap-1 rounded-md border p-1.5 text-center transition-all',
+                        'relative flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
                         isCommitted
-                          ? 'border-[#1E2D4A]/50 bg-[#0E1628]/40 opacity-35 cursor-not-allowed'
+                          ? 'cursor-not-allowed border-tactical-border/40 bg-panel/35 opacity-35'
                           : isStaged
-                            ? 'border-[#F59E0B] bg-[#F59E0B]/15 ring-1 ring-[#F59E0B]'
-                            : 'border-[#1E2D4A] bg-[#0E1628] hover:border-[#38BDF8]/60 hover:bg-[#162038] cursor-grab active:cursor-grabbing'
+                            ? 'border-clock bg-clock/15 ring-1 ring-clock'
+                            : 'cursor-grab border-tactical-border/75 bg-panel hover:border-ally/60 hover:bg-elevated active:cursor-grabbing'
                       )}
                     >
                       {(isComfort || isTargetBan || hero.isMeta) && !isCommitted && (
@@ -878,10 +990,10 @@ export function ExpandingTacticalSection({
                           className={cn(
                             'absolute right-1 top-1 h-2 w-2 rounded-full',
                             hero.isMeta
-                              ? 'bg-[#F59E0B] ring-2 ring-[#F59E0B]/40'
+                              ? 'bg-clock ring-2 ring-clock/40'
                               : isTargetBan
-                                ? 'bg-[#F43F5E]'
-                                : 'bg-[#F59E0B]'
+                                ? 'bg-enemy'
+                                : 'bg-clock'
                           )}
                           title={
                             hero.isMeta
@@ -892,16 +1004,36 @@ export function ExpandingTacticalSection({
                           }
                         />
                       )}
-                      <HeroAvatar hero={hero} size="sm" banned={isCommitted} />
-                      <span className="w-full truncate text-[11px] font-medium text-[#F8FAFC]">
+                      <HeroAvatar
+                        hero={hero}
+                        size="md"
+                        banned={isCommitted}
+                        className="h-10 w-10 rounded-lg"
+                      />
+                      <span className="w-full truncate text-[11px] font-semibold text-ink-primary">
                         {hero.name}
                       </span>
-                      <span className="flex w-full items-center justify-center gap-1 truncate text-[9px] text-[#64748B]">
-                        {isStaged ? 'STAGED' : <LaneIconRow lanes={hero.lanes.slice(0, 2)} size={11} />}
+                      <span className="flex w-full items-center justify-center gap-1 truncate text-[9px] text-ink-secondary">
+                        {isStaged ? (
+                          <span className="font-semibold text-[#FCD34D]">STAGED</span>
+                        ) : (
+                          <LaneIconRow lanes={hero.lanes.slice(0, 2)} size={11} />
+                        )}
                       </span>
                     </button>
                   );
                 })}
+
+                {filteredHeroes.length === 0 && (
+                  <div className="col-span-full flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-tactical-border bg-panel/60 py-8 text-center">
+                    <p className="text-xs font-medium text-ink-primary">
+                      No heroes match your current filters.
+                    </p>
+                    <Button variant="outline" size="xs" onClick={clearAllFilters}>
+                      Clear Filters
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           </div>

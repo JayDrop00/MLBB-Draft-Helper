@@ -43,7 +43,7 @@ export function HeroAvatar({ hero, size = 'md', banned = false, className }: Her
     return (
       <div
         className={cn(
-          'flex items-center justify-center rounded-md border border-dashed border-[#1E2D4A] bg-[#060B16]/60 text-[#475569]',
+          'flex items-center justify-center rounded-md border border-dashed border-tactical-border bg-canvas/60 text-ink-muted',
           sizeClass,
           className
         )}
@@ -81,7 +81,7 @@ export function HeroAvatar({ hero, size = 'md', banned = false, className }: Her
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35"
         >
-          <span className="h-[2px] w-[130%] -rotate-45 bg-[#F43F5E]" />
+          <span className="h-[2px] w-[130%] -rotate-45 bg-enemy" />
         </span>
       )}
     </div>
