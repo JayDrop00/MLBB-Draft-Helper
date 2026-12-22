@@ -25,6 +25,7 @@ import { Badge } from './components/ui/badge';
 import { Button } from './components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './components/ui/dialog';
 import { Input } from './components/ui/input';
+import { ToastViewport, type ToastItem, type ToastVariant } from './components/ui/toast';
 import { Trash2 } from './components/icons';
 import {
   clearStagedSlot,
@@ -61,6 +62,7 @@ export function App() {
     lastSyncedAt: null,
     heroCount: 0,
   });
+  const [dismissedSyncError, setDismissedSyncError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -72,7 +74,41 @@ export function App() {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
 
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
   const fetchedCounterSlugsRef = useRef<Set<string>>(new Set());
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (message: string, variant: ToastVariant = 'success') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-2), { id, message, variant }]);
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3500);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,16 +181,31 @@ export function App() {
     [draftState, heroes, counters, ourProfile, enemyProfile]
   );
 
+  const visibleSyncStatus = useMemo<SyncStatus>(
+    () =>
+      syncStatus.error && syncStatus.error === dismissedSyncError
+        ? { ...syncStatus, error: undefined }
+        : syncStatus,
+    [syncStatus, dismissedSyncError]
+  );
+
   const handleSyncMlbbDex = useCallback(async () => {
     setIsSyncing(true);
+    setDismissedSyncError(null);
     try {
       const res = await syncMlbbDexHeroes();
       setHeroes(res.heroes);
       setSyncStatus(res.syncStatus);
+      if (!res.syncStatus.error) {
+        pushToast(`Synced ${res.syncStatus.heroCount} heroes from MLBBDex.`, 'success');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to reach MLBBDex API';
+      setSyncStatus((prev) => ({ ...prev, error: message }));
     } finally {
       setIsSyncing(false);
     }
-  }, []);
+  }, [pushToast]);
 
   const handleSaveHeroOverride = useCallback(
     async (slug: string, patch: Omit<HeroOverride, 'slug'>) => {
@@ -179,33 +230,51 @@ export function App() {
     []
   );
 
-  const handleSaveCounter = useCallback(async (input: CounterSaveInput) => {
-    const merged = await saveCounter(input);
-    if (merged) setCounters(merged);
-  }, []);
+  const handleSaveCounter = useCallback(
+    async (input: CounterSaveInput) => {
+      const merged = await saveCounter(input);
+      if (merged) {
+        setCounters(merged);
+        pushToast('Counter matchup saved.', 'success');
+      }
+    },
+    [pushToast]
+  );
 
-  const handleDeleteCounter = useCallback(async (heroSlug: string, counterHeroSlug: string) => {
-    const merged = await deleteCounter(heroSlug, counterHeroSlug);
-    if (merged) setCounters(merged);
-  }, []);
+  const handleDeleteCounter = useCallback(
+    async (heroSlug: string, counterHeroSlug: string) => {
+      const merged = await deleteCounter(heroSlug, counterHeroSlug);
+      if (merged) {
+        setCounters(merged);
+        pushToast('Counter matchup removed.', 'info');
+      }
+    },
+    [pushToast]
+  );
 
-  const handleCreateProfile = useCallback(async (isOurTeam: boolean) => {    try {
-      const created = await createScoutingProfile({
-        name: isOurTeam ? 'New Squad Profile' : 'New Opponent Scouting',
-        isOurTeam,
-        generalNotes: '',
-        priorityBans: [],
-        comfortPicks: [],
-        customCounters: [],
-      });
-      setProfiles((prev) => [...prev, created]);
-      if (isOurTeam) setOurProfileId(created.id);
-      else setEnemyProfileId(created.id);
-      return created;
-    } catch {
-      return null;
-    }
-  }, []);
+  const handleCreateProfile = useCallback(
+    async (isOurTeam: boolean) => {
+      try {
+        const created = await createScoutingProfile({
+          name: isOurTeam ? 'New Squad Profile' : 'New Opponent Scouting',
+          isOurTeam,
+          generalNotes: '',
+          priorityBans: [],
+          comfortPicks: [],
+          customCounters: [],
+        });
+        setProfiles((prev) => [...prev, created]);
+        if (isOurTeam) setOurProfileId(created.id);
+        else setEnemyProfileId(created.id);
+        pushToast(`Created ${created.name}.`, 'success');
+        return created;
+      } catch {
+        pushToast('Failed to create scouting profile.', 'error');
+        return null;
+      }
+    },
+    [pushToast]
+  );
 
   const handleUpdateProfile = useCallback(
     async (
@@ -225,14 +294,18 @@ export function App() {
     []
   );
 
-  const handleDeleteProfile = useCallback(async (id: string) => {
-    setProfiles((prev) => prev.filter((p) => p.id !== id));
-    try {
-      await deleteScoutingProfile(id);
-    } catch {
-      // Ignore offline delete error
-    }
-  }, []);
+  const handleDeleteProfile = useCallback(
+    async (id: string) => {
+      setProfiles((prev) => prev.filter((p) => p.id !== id));
+      try {
+        await deleteScoutingProfile(id);
+        pushToast('Scouting profile deleted.', 'info');
+      } catch {
+        // Ignore offline delete error
+      }
+    },
+    [pushToast]
+  );
 
   const handleExportBundle = useCallback(async () => {
     const bundle = await fetchExportBundle();
@@ -245,15 +318,20 @@ export function App() {
     a.download = `mlbb-coaching-prep-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, []);
+    pushToast('Coaching prep bundle exported.', 'success');
+  }, [pushToast]);
 
-  const handleImportBundle = useCallback(async (bundle: Partial<ExportBundle>) => {
-    const result = await postImportBundle(bundle);
-    setProfiles(result.profiles);
-    setDraftLogs(result.draftLogs);
-    const refreshed = await fetchBootstrap();
-    setHeroes(refreshed.heroes);
-  }, []);
+  const handleImportBundle = useCallback(
+    async (bundle: Partial<ExportBundle>) => {
+      const result = await postImportBundle(bundle);
+      setProfiles(result.profiles);
+      setDraftLogs(result.draftLogs);
+      const refreshed = await fetchBootstrap();
+      setHeroes(refreshed.heroes);
+      pushToast('Coaching prep bundle imported.', 'success');
+    },
+    [pushToast]
+  );
 
   const handleSaveDraftSnapshot = useCallback(async () => {
     const created = await createDraftLog({
@@ -270,18 +348,19 @@ export function App() {
     setDraftLogs((prev) => [created, ...prev]);
     setDraftTitle('');
     setDraftNotes('');
-  }, [draftTitle, draftNotes, ourProfile, enemyProfile, draftState]);
+    pushToast(`Saved snapshot "${created.title}".`, 'success');
+  }, [draftTitle, draftNotes, ourProfile, enemyProfile, draftState, pushToast]);
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#060B16] text-sm text-[#94A3B8]">
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-ink-secondary">
         Loading MLBB Tactical Draft Console...
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#060B16] text-[#F8FAFC]">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       <TopCommandBar
         state={draftState}
         activeView={activeView}
@@ -294,12 +373,16 @@ export function App() {
         onSetFirstPickSide={(side) => setDraftState((prev) => setFirstPickSide(prev, side))}
         onUndo={() => setDraftState((prev) => undoDraft(prev))}
         onRedo={() => setDraftState((prev) => redoDraft(prev))}
-        onReset={() => setDraftState((prev) => resetDraft(prev.firstPickSide))}
+        onReset={() => {
+          setDraftState((prev) => resetDraft(prev.firstPickSide));
+          pushToast('Draft board reset.', 'info');
+        }}
         onOpenSaveModal={() => setSaveModalOpen(true)}
         onOpenQuickScouting={() => setQuickScoutingOpen(true)}
         onSyncMlbbDex={handleSyncMlbbDex}
         isSyncing={isSyncing}
-        syncStatus={syncStatus}
+        syncStatus={visibleSyncStatus}
+        onDismissSyncError={() => setDismissedSyncError(syncStatus.error ?? null)}
       />
 
       {activeView === 'draft' && (
@@ -374,7 +457,7 @@ export function App() {
           </DialogHeader>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {ourProfile && (
-              <div className="rounded-lg border border-[#38BDF8]/40 bg-[#060B16] p-3">
+              <div className="rounded-xl border border-tactical-border border-t-2 border-t-ally bg-canvas p-3">
                 <Badge variant="ally" className="mb-2">
                   {ourProfile.name}
                 </Badge>
@@ -398,7 +481,7 @@ export function App() {
             )}
 
             {enemyProfile && (
-              <div className="rounded-lg border border-[#F43F5E]/40 bg-[#060B16] p-3">
+              <div className="rounded-xl border border-tactical-border border-t-2 border-t-enemy bg-canvas p-3">
                 <Badge variant="enemy" className="mb-2">
                   {enemyProfile.name}
                 </Badge>
@@ -410,7 +493,7 @@ export function App() {
                   placeholder="Quick opponent scouting note..."
                   className="mb-2"
                 />
-                <p className="mb-1 text-[11px] font-semibold text-[#FDA4AF]">
+                <p className="mb-1.5 text-[11px] font-semibold text-enemy">
                   Target Bans:{' '}
                   {enemyProfile.priorityBans
                     .map((s) => heroMap[s]?.name ?? s)
@@ -451,19 +534,19 @@ export function App() {
             </Button>
 
             {draftLogs.length > 0 && (
-              <div className="mt-2 max-h-60 space-y-2 overflow-y-auto border-t border-[#1E2D4A] pt-3">
+              <div className="mt-2 max-h-60 space-y-2 overflow-y-auto border-t border-tactical-border pt-3">
                 {draftLogs.map((log) => (
                   <div
                     key={log.id}
-                    className="flex items-center justify-between rounded-md border border-[#1E2D4A] bg-[#060B16] p-2.5 text-xs"
+                    className="flex items-center justify-between rounded-lg border border-tactical-border bg-canvas p-2.5 text-xs"
                   >
-                    <div>
-                      <p className="font-semibold text-[#F8FAFC]">{log.title}</p>
-                      <p className="text-[11px] text-[#94A3B8]">
+                    <div className="min-w-0 pr-2">
+                      <p className="font-semibold text-ink-primary">{log.title}</p>
+                      <p className="text-[11px] text-ink-secondary">
                         Our Picks: {log.left.picks.filter(Boolean).join(', ') || '—'} | Enemy Picks:{' '}
                         {log.right.picks.filter(Boolean).join(', ') || '—'}
                       </p>
-                      {log.notes && <p className="text-[11px] text-[#CBD5E1]">{log.notes}</p>}
+                      {log.notes && <p className="text-[11px] text-ink-primary/85">{log.notes}</p>}
                     </div>
                     <button
                       type="button"
@@ -472,7 +555,7 @@ export function App() {
                         await removeDraftLog(log.id);
                       }}
                       aria-label="Delete saved draft"
-                      className="text-[#94A3B8] hover:text-white cursor-pointer"
+                      className="cursor-pointer rounded p-1 text-ink-secondary hover:bg-enemy/15 hover:text-enemy"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -483,6 +566,8 @@ export function App() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
