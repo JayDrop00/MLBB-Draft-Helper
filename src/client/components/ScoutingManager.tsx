@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Crosshair,
   Download,
   Plus,
@@ -13,6 +14,7 @@ import { HeroAvatar } from './HeroAvatar';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { HeroCombobox } from './ui/hero-combobox';
 import { Input } from './ui/input';
 import {
   ALL_LANES,
@@ -56,15 +58,17 @@ export function ScoutingManager({
   const [comfortNote, setComfortNote] = useState<string>('');
   const [comfortIsFlex, setComfortIsFlex] = useState<boolean>(false);
   const [counterTargetSlug, setCounterTargetSlug] = useState<string>(heroes[0]?.slug ?? '');
-  const [counterPickSlug, setCounterPickSlug] = useState<string>(heroes[1]?.slug ?? heroes[0]?.slug ?? '');
+  const [counterPickSlug, setCounterPickSlug] = useState<string>(
+    heroes[1]?.slug ?? heroes[0]?.slug ?? ''
+  );
   const [counterScore, setCounterScore] = useState<string>('5.0');
   const [counterNote, setCounterNote] = useState<string>('');
+  const [importError, setImportError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const heroMap = useMemo(() => new Map(heroes.map((h) => [h.slug, h])), [heroes]);
 
-  const activeProfile =
-    profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;
+  const activeProfile = profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;
 
   const ourProfiles = profiles.filter((p) => p.isOurTeam);
   const enemyProfiles = profiles.filter((p) => !p.isOurTeam);
@@ -165,24 +169,29 @@ export function ScoutingManager({
   function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportError(null);
     const reader = new FileReader();
     reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<ExportBundle>;
         await onImportBundle(parsed);
-      } catch {
-        // Ignore invalid JSON file
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'Invalid file format';
+        setImportError(`Failed to import bundle: file is not valid JSON (${detail}).`);
       }
+    };
+    reader.onerror = () => {
+      setImportError('Failed to read the selected import file.');
     };
     reader.readAsText(file);
     e.target.value = '';
   }
 
   return (
-    <main className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 p-4 lg:grid-cols-[280px_1fr]">
+    <main className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-[290px_1fr]">
       {/* Left Sidebar: Profiles & Backup */}
-      <aside className="flex flex-col gap-3">
-        <Card>
+      <aside className="flex flex-col gap-3.5">
+        <Card className="border-t-2 border-t-enemy">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle>Opponent Scouting</CardTitle>
@@ -200,28 +209,31 @@ export function ScoutingManager({
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-1.5">
-            {enemyProfiles.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setSelectedId(p.id)}
-                className={cn(
-                  'flex items-center justify-between rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer',
-                  activeProfile?.id === p.id
-                    ? 'border-[#F43F5E] bg-[#F43F5E]/15 text-[#F8FAFC]'
-                    : 'border-[#1E2D4A] bg-[#060B16] text-[#CBD5E1] hover:bg-[#162038]'
-                )}
-              >
-                <span className="truncate font-semibold">{p.name}</span>
-                <Badge variant="enemy" className="font-mono-num text-[10px]">
-                  {p.priorityBans.length}B / {p.comfortPicks.length}C
-                </Badge>
-              </button>
-            ))}
+            {enemyProfiles.map((p) => {
+              const isSelected = activeProfile?.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedId(p.id)}
+                  className={cn(
+                    'flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
+                    isSelected
+                      ? 'border-enemy border-l-2 border-l-enemy bg-enemy/15 text-ink-primary'
+                      : 'border-tactical-border bg-canvas text-ink-primary/85 hover:border-enemy/50 hover:bg-elevated'
+                  )}
+                >
+                  <span className="truncate font-semibold">{p.name}</span>
+                  <Badge variant="enemy" className="font-mono-num text-[10px]">
+                    {p.priorityBans.length}B / {p.comfortPicks.length}C
+                  </Badge>
+                </button>
+              );
+            })}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-t-2 border-t-ally">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle>Our Team Profiles</CardTitle>
@@ -239,24 +251,27 @@ export function ScoutingManager({
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-1.5">
-            {ourProfiles.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setSelectedId(p.id)}
-                className={cn(
-                  'flex items-center justify-between rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer',
-                  activeProfile?.id === p.id
-                    ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#F8FAFC]'
-                    : 'border-[#1E2D4A] bg-[#060B16] text-[#CBD5E1] hover:bg-[#162038]'
-                )}
-              >
-                <span className="truncate font-semibold">{p.name}</span>
-                <Badge variant="ally" className="font-mono-num text-[10px]">
-                  {p.comfortPicks.length} Pool
-                </Badge>
-              </button>
-            ))}
+            {ourProfiles.map((p) => {
+              const isSelected = activeProfile?.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedId(p.id)}
+                  className={cn(
+                    'flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
+                    isSelected
+                      ? 'border-ally border-l-2 border-l-ally bg-ally/15 text-ink-primary'
+                      : 'border-tactical-border bg-canvas text-ink-primary/85 hover:border-ally/50 hover:bg-elevated'
+                  )}
+                >
+                  <span className="truncate font-semibold">{p.name}</span>
+                  <Badge variant="ally" className="font-mono-num text-[10px]">
+                    {p.comfortPicks.length} Pool
+                  </Badge>
+                </button>
+              );
+            })}
           </CardContent>
         </Card>
 
@@ -264,27 +279,49 @@ export function ScoutingManager({
           <CardHeader className="pb-2">
             <CardTitle>Coaching Staff Backup</CardTitle>
           </CardHeader>
-          <CardContent className="flex gap-2">
-            <Button variant="outline" size="sm" className="flex-1" onClick={onExportBundle}>
-              <Download className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
-              <span>Export JSON</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
-              <span>Import JSON</span>
-            </Button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              className="hidden"
-              onChange={handleImportFile}
-            />
+          <CardContent className="flex flex-col gap-2">
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="flex-1" onClick={onExportBundle}>
+                <Download className="h-3.5 w-3.5 text-ally" aria-hidden="true" />
+                <span>Export JSON</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5 text-positive" aria-hidden="true" />
+                <span>Import JSON</span>
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json"
+                className="hidden"
+                onChange={handleImportFile}
+              />
+            </div>
+
+            {importError && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-2 rounded-lg border border-enemy/50 bg-enemy/15 px-2.5 py-2 text-[11px] text-ink-primary"
+              >
+                <div className="flex items-start gap-1.5 min-w-0">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-enemy" aria-hidden="true" />
+                  <span className="leading-snug">{importError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImportError(null)}
+                  aria-label="Dismiss import error"
+                  className="shrink-0 cursor-pointer rounded p-0.5 text-ink-secondary hover:text-ink-primary"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </CardContent>
         </Card>
       </aside>
@@ -292,14 +329,19 @@ export function ScoutingManager({
       {/* Right Editor: Active Team Scouting Sheet */}
       {activeProfile ? (
         <div className="flex flex-col gap-4">
-          <Card>
+          <Card
+            className={cn(
+              'border-t-2',
+              activeProfile.isOurTeam ? 'border-t-ally' : 'border-t-enemy'
+            )}
+          >
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Shield
                     className={cn(
                       'h-4 w-4',
-                      activeProfile.isOurTeam ? 'text-[#38BDF8]' : 'text-[#F43F5E]'
+                      activeProfile.isOurTeam ? 'text-ally' : 'text-enemy'
                     )}
                     aria-hidden="true"
                   />
@@ -313,7 +355,7 @@ export function ScoutingManager({
                     variant="ghost"
                     size="xs"
                     onClick={() => onDeleteProfile(activeProfile.id)}
-                    className="text-[#FDA4AF] hover:text-white"
+                    className="text-enemy hover:bg-enemy/15 hover:text-ink-primary"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Delete Profile</span>
@@ -325,25 +367,23 @@ export function ScoutingManager({
               <div>
                 <label
                   htmlFor="profile-team-name"
-                  className="mb-1 block text-xs font-medium text-[#94A3B8]"
+                  className="mb-1 block text-xs font-medium text-ink-secondary"
                 >
                   Team Name
                 </label>
                 <Input
                   id="profile-team-name"
                   value={activeProfile.name}
-                  onChange={(e) =>
-                    onUpdateProfile(activeProfile.id, { name: e.target.value })
-                  }
+                  onChange={(e) => onUpdateProfile(activeProfile.id, { name: e.target.value })}
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="profile-macro-notes"
-                  className="mb-1 block text-xs font-medium text-[#94A3B8]"
+                  className="mb-1 block text-xs font-medium text-ink-secondary"
                 >
-                  Macro Draft Tendencies & Coaching Notes
+                  Macro Draft Tendencies &amp; Coaching Notes
                 </label>
                 <Input
                   id="profile-macro-notes"
@@ -368,18 +408,13 @@ export function ScoutingManager({
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Select priority ban hero"
+                <HeroCombobox
+                  heroes={heroes}
                   value={banCandidateSlug}
-                  onChange={(e) => setBanCandidateSlug(e.target.value)}
-                  className="h-8 rounded-md border border-[#1E2D4A] bg-[#060B16] px-2.5 text-xs text-[#F8FAFC]"
-                >
-                  {heroes.map((h) => (
-                    <option key={h.slug} value={h.slug}>
-                      {h.name} ({h.lanes.join('/')})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBanCandidateSlug}
+                  label="Select priority ban hero"
+                  placeholder="Search hero to ban..."
+                />
                 <Button variant="enemy" size="sm" onClick={handleAddPriorityBan}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Add Target Ban</span>
@@ -392,17 +427,17 @@ export function ScoutingManager({
                   return (
                     <div
                       key={slug}
-                      className="flex items-center gap-2 rounded-md border border-[#F43F5E]/40 bg-[#060B16] px-2.5 py-1.5"
+                      className="flex items-center gap-2 rounded-lg border border-enemy/40 bg-canvas px-2.5 py-1.5"
                     >
                       <HeroAvatar hero={hero} size="sm" banned />
-                      <span className="text-xs font-semibold text-[#F8FAFC]">
+                      <span className="text-xs font-semibold text-ink-primary">
                         {hero?.name ?? slug}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleRemovePriorityBan(slug)}
                         aria-label={`Remove ${hero?.name ?? slug} from target bans`}
-                        className="text-[#94A3B8] hover:text-[#F8FAFC] cursor-pointer"
+                        className="cursor-pointer rounded p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink-primary"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -410,7 +445,7 @@ export function ScoutingManager({
                   );
                 })}
                 {activeProfile.priorityBans.length === 0 && (
-                  <p className="text-xs text-[#64748B]">No priority bans added yet.</p>
+                  <p className="text-xs text-ink-secondary">No priority bans added yet.</p>
                 )}
               </div>
             </CardContent>
@@ -419,34 +454,29 @@ export function ScoutingManager({
           {/* Comfort & Flex Hero Pool */}
           <Card>
             <CardHeader>
-              <CardTitle>Signature Comfort & Flex Hero Pool</CardTitle>
+              <CardTitle>Signature Comfort &amp; Flex Hero Pool</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Select comfort hero"
+                <HeroCombobox
+                  heroes={heroes}
                   value={comfortSlug}
-                  onChange={(e) => setComfortSlug(e.target.value)}
-                  className="h-8 rounded-md border border-[#1E2D4A] bg-[#060B16] px-2.5 text-xs text-[#F8FAFC]"
-                >
-                  {heroes.map((h) => (
-                    <option key={h.slug} value={h.slug}>
-                      {h.name} ({h.roles.join('/')})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setComfortSlug}
+                  label="Select comfort hero"
+                  placeholder="Search comfort hero..."
+                />
                 <Input
                   value={comfortNote}
                   onChange={(e) => setComfortNote(e.target.value)}
                   placeholder="Player / scrim note (e.g. Kairi signature 78% WR)"
                   className="max-w-xs"
                 />
-                <label className="flex items-center gap-1.5 text-xs text-[#CBD5E1] cursor-pointer">
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink-primary/85">
                   <input
                     type="checkbox"
                     checked={comfortIsFlex}
                     onChange={(e) => setComfortIsFlex(e.target.checked)}
-                    className="accent-[#38BDF8]"
+                    className="accent-ally"
                   />
                   <span>Mark as Flex</span>
                 </label>
@@ -462,30 +492,31 @@ export function ScoutingManager({
                   return (
                     <div
                       key={entry.heroSlug}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[#1E2D4A] bg-[#060B16] p-2.5"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-tactical-border bg-canvas p-2.5"
                     >
                       <div className="flex items-center gap-2.5 overflow-hidden">
                         <HeroAvatar hero={hero} size="sm" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate text-xs font-semibold text-[#F8FAFC]">
+                            <span className="truncate text-xs font-semibold text-ink-primary">
                               {hero?.name ?? entry.heroSlug}
                             </span>
                             <button
                               type="button"
                               onClick={() => handleToggleComfortFlex(entry.heroSlug)}
+                              aria-pressed={entry.isFlex}
                               className={cn(
-                                'rounded px-1.5 py-0.5 text-[10px] font-semibold border cursor-pointer',
+                                'cursor-pointer rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors',
                                 entry.isFlex
-                                  ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#7DD3FC]'
-                                  : 'border-[#1E2D4A] text-[#64748B]'
+                                  ? 'border-ally bg-ally/15 text-ally'
+                                  : 'border-tactical-border text-ink-secondary hover:text-ink-primary'
                               )}
                             >
                               FLEX
                             </button>
                           </div>
                           {entry.playerOrNote && (
-                            <p className="truncate text-[11px] text-[#94A3B8]">
+                            <p className="truncate text-[11px] text-ink-secondary">
                               {entry.playerOrNote}
                             </p>
                           )}
@@ -497,11 +528,12 @@ export function ScoutingManager({
                                   key={lane}
                                   type="button"
                                   onClick={() => handleToggleComfortLane(entry.heroSlug, lane)}
+                                  aria-pressed={active}
                                   className={cn(
-                                    'rounded px-1.5 py-0.5 text-[10px] border cursor-pointer',
+                                    'cursor-pointer rounded border px-1.5 py-0.5 text-[10px] transition-colors',
                                     active
-                                      ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#6EE7B7]'
-                                      : 'border-[#1E2D4A] text-[#64748B]'
+                                      ? 'border-positive/60 bg-positive/15 text-positive'
+                                      : 'border-tactical-border text-ink-secondary'
                                   )}
                                 >
                                   <LaneIcon lane={lane} size={13} active={active} />
@@ -516,7 +548,7 @@ export function ScoutingManager({
                         type="button"
                         onClick={() => handleRemoveComfortPick(entry.heroSlug)}
                         aria-label={`Remove ${hero?.name ?? entry.heroSlug}`}
-                        className="rounded p-1 text-[#94A3B8] hover:bg-[#162038] hover:text-[#F8FAFC] cursor-pointer"
+                        className="cursor-pointer rounded p-1 text-ink-secondary hover:bg-enemy/15 hover:text-enemy"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -534,33 +566,26 @@ export function ScoutingManager({
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-[#94A3B8]">When Enemy picks:</span>
-                <select
-                  aria-label="Target hero to counter"
+                <span className="text-ink-secondary">When Enemy picks:</span>
+                <HeroCombobox
+                  heroes={heroes}
                   value={counterTargetSlug}
-                  onChange={(e) => setCounterTargetSlug(e.target.value)}
-                  className="h-8 rounded-md border border-[#1E2D4A] bg-[#060B16] px-2 text-xs text-[#F8FAFC]"
-                >
-                  {heroes.map((h) => (
-                    <option key={h.slug} value={h.slug}>
-                      {h.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCounterTargetSlug}
+                  label="Target hero to counter"
+                  placeholder="Enemy hero..."
+                  className="sm:w-48"
+                />
 
-                <span className="text-[#94A3B8]">Answer with:</span>
-                <select
-                  aria-label="Counter answer hero"
+                <span className="text-ink-secondary">Answer with:</span>
+                <HeroCombobox
+                  heroes={heroes}
                   value={counterPickSlug}
-                  onChange={(e) => setCounterPickSlug(e.target.value)}
-                  className="h-8 rounded-md border border-[#1E2D4A] bg-[#060B16] px-2 text-xs text-[#F8FAFC]"
-                >
-                  {heroes.map((h) => (
-                    <option key={h.slug} value={h.slug}>
-                      {h.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCounterPickSlug}
+                  label="Counter answer hero"
+                  placeholder="Counter pick..."
+                  excludeSlugs={counterTargetSlug ? [counterTargetSlug] : []}
+                  className="sm:w-48"
+                />
 
                 <Input
                   value={counterScore}
@@ -587,26 +612,26 @@ export function ScoutingManager({
                   return (
                     <div
                       key={`${edge.heroSlug}-${edge.counterHeroSlug}`}
-                      className="flex items-center gap-2 rounded-md border border-[#1E2D4A] bg-[#060B16] px-2.5 py-1.5 text-xs"
+                      className="flex items-center gap-2 rounded-lg border border-tactical-border bg-canvas px-2.5 py-1.5 text-xs"
                     >
-                      <span className="font-semibold text-[#6EE7B7]">
+                      <span className="font-semibold text-positive">
                         {counter?.name ?? edge.counterHeroSlug}
                       </span>
-                      <span className="text-[#94A3B8]">counters</span>
-                      <span className="font-semibold text-[#FDA4AF]">
+                      <span className="text-ink-secondary">counters</span>
+                      <span className="font-semibold text-enemy">
                         {target?.name ?? edge.heroSlug}
                       </span>
                       <Badge variant="positive" className="font-mono-num">
                         +{edge.score}
                       </Badge>
-                      {edge.note && <span className="text-[#94A3B8]">({edge.note})</span>}
+                      {edge.note && <span className="text-ink-secondary">({edge.note})</span>}
                       <button
                         type="button"
                         onClick={() =>
                           handleRemoveCustomCounter(edge.heroSlug, edge.counterHeroSlug)
                         }
                         aria-label="Delete counter rule"
-                        className="text-[#94A3B8] hover:text-white cursor-pointer"
+                        className="cursor-pointer rounded p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink-primary"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
