@@ -5,17 +5,21 @@
   --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  --color-canvas: #060B16;
-  --color-panel: #0E1628;
-  --color-elevated: #162038;
-  --color-tactical-border: #1E2D4A;
+  --color-canvas: #0A1220;
+  --color-panel: #121E32;
+  --color-elevated: #1B2C44;
+  --color-tactical-border: #2C405C;
 
-  --color-ally: #38BDF8;
+  --color-ink-primary: #EAF1FA;
+  --color-ink-secondary: #91A4BC;
+  --color-ink-muted: #64748B;
+
+  --color-ally: #36BCEB;
   --color-ally-strong: #0284C7;
-  --color-enemy: #F43F5E;
+  --color-enemy: #ED6879;
   --color-enemy-strong: #E11D48;
   --color-clock: #F59E0B;
-  --color-positive: #10B981;
+  --color-positive: #39C48B;
   --color-warning: #FB923C;
 }
 
@@ -25,8 +29,8 @@
   }
 
   body {
-    background-color: #060B16;
-    color: #F8FAFC;
+    background-color: var(--color-canvas);
+    color: var(--color-ink-primary);
     font-family: var(--font-sans);
     overflow-x: hidden;
   }
@@ -48,16 +52,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #060B16;
+  background: var(--color-canvas);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1E2D4A;
+  background: var(--color-tactical-border);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #3D5578;
 }
 
 @media (prefers-reduced-motion: reduce) {

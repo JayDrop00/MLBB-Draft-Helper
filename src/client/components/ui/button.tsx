@@ -4,18 +4,18 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-1 focus-visible:ring-offset-[#060B16] disabled:pointer-events-none disabled:opacity-40',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-40',
   {
     variants: {
       variant: {
-        default: 'bg-[#0284C7] text-white hover:bg-[#0369A1] border border-[#38BDF8]/40',
-        ally: 'bg-[#38BDF8]/15 text-[#7DD3FC] border border-[#38BDF8]/50 hover:bg-[#38BDF8]/25',
-        enemy: 'bg-[#F43F5E]/15 text-[#FDA4AF] border border-[#F43F5E]/50 hover:bg-[#F43F5E]/25',
-        amber: 'bg-[#F59E0B] text-[#060B16] font-semibold hover:bg-[#FBBF24]',
-        destructive: 'bg-[#E11D48] text-white hover:bg-[#BE123C]',
-        outline: 'border border-[#1E2D4A] bg-[#0E1628] text-[#E2E8F0] hover:bg-[#162038] hover:border-[#334155]',
-        secondary: 'bg-[#162038] text-[#E2E8F0] hover:bg-[#1E2D4A] border border-[#1E2D4A]',
-        ghost: 'text-[#94A3B8] hover:bg-[#162038] hover:text-[#F8FAFC]',
+        default: 'bg-ally-strong text-white hover:bg-[#0369A1] border border-ally/40',
+        ally: 'bg-ally/15 text-ally border border-ally/45 hover:bg-ally/25 hover:text-ink-primary',
+        enemy: 'bg-enemy/15 text-enemy border border-enemy/45 hover:bg-enemy/25 hover:text-ink-primary',
+        amber: 'bg-clock text-canvas font-semibold hover:bg-[#FBBF24]',
+        destructive: 'bg-enemy-strong text-white hover:bg-[#BE123C]',
+        outline: 'border border-tactical-border bg-panel text-ink-primary hover:bg-elevated hover:border-ally/50',
+        secondary: 'bg-elevated text-ink-primary hover:bg-elevated/80 border border-tactical-border',
+        ghost: 'text-ink-secondary hover:bg-elevated hover:text-ink-primary',
       },
       size: {
         default: 'h-8 px-3 py-1.5',

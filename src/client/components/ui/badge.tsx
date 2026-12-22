@@ -3,17 +3,17 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const badgeVariants = cva(
-  'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap border transition-colors',
+  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap border transition-colors duration-150',
   {
     variants: {
       variant: {
-        default: 'bg-[#162038] text-[#E2E8F0] border-[#1E2D4A]',
-        ally: 'bg-[#0284C7]/20 text-[#7DD3FC] border-[#38BDF8]/40',
-        enemy: 'bg-[#E11D48]/20 text-[#FDA4AF] border-[#F43F5E]/40',
-        positive: 'bg-[#10B981]/15 text-[#6EE7B7] border-[#10B981]/40',
-        warning: 'bg-[#FB923C]/15 text-[#FDBA74] border-[#FB923C]/45',
-        clock: 'bg-[#F59E0B]/20 text-[#FCD34D] border-[#F59E0B]/50',
-        outline: 'bg-transparent text-[#94A3B8] border-[#1E2D4A]',
+        default: 'bg-elevated text-ink-primary border-tactical-border',
+        ally: 'bg-ally/15 text-ally border-ally/40',
+        enemy: 'bg-enemy/15 text-enemy border-enemy/40',
+        positive: 'bg-positive/15 text-positive border-positive/40',
+        warning: 'bg-warning/15 text-[#FDBA74] border-warning/45',
+        clock: 'bg-clock/20 text-[#FCD34D] border-clock/50',
+        outline: 'bg-transparent text-ink-secondary border-tactical-border',
       },
     },
     defaultVariants: {
