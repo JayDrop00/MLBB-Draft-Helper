@@ -16,6 +16,8 @@ export interface HeroComboboxProps {
   id?: string;
 }
 
+const MAX_VISIBLE_OPTIONS = 60;
+
 export function HeroCombobox({
   heroes,
   value,
@@ -27,13 +29,15 @@ export function HeroCombobox({
   id,
 }: HeroComboboxProps) {
   const generatedId = useId();
-  const listboxId = `${id ?? generatedId}-listbox`;
+  const baseId = id ?? generatedId;
+  const listboxId = `${baseId}-listbox`;
 
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const excludedSet = useMemo(() => new Set(excludeSlugs), [excludeSlugs]);
 
@@ -42,9 +46,10 @@ export function HeroCombobox({
     [heroes, excludedSet]
   );
 
+  // Only resolve selectedHero from availableHeroes so excluded values never display as selected
   const selectedHero = useMemo(
-    () => heroes.find((h) => h.slug === value) ?? null,
-    [heroes, value]
+    () => availableHeroes.find((h) => h.slug === value) ?? null,
+    [availableHeroes, value]
   );
 
   const filtered = useMemo(() => {
@@ -57,6 +62,11 @@ export function HeroCombobox({
         h.lanes.some((l) => l.toLowerCase().includes(q))
     );
   }, [availableHeroes, query]);
+
+  const visibleOptions = useMemo(
+    () => filtered.slice(0, MAX_VISIBLE_OPTIONS),
+    [filtered]
+  );
 
   useEffect(() => {
     setHighlightedIndex(0);
@@ -87,16 +97,20 @@ export function HeroCombobox({
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlightedIndex((idx) => (filtered.length > 0 ? (idx + 1) % filtered.length : 0));
+      setHighlightedIndex((idx) =>
+        visibleOptions.length > 0 ? (idx + 1) % visibleOptions.length : 0
+      );
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightedIndex((idx) =>
-        filtered.length > 0 ? (idx - 1 + filtered.length) % filtered.length : 0
+        visibleOptions.length > 0
+          ? (idx - 1 + visibleOptions.length) % visibleOptions.length
+          : 0
       );
-    } else if (e.key === 'Enter' && isOpen && filtered[highlightedIndex]) {
+    } else if (e.key === 'Enter' && isOpen && visibleOptions[highlightedIndex]) {
       e.preventDefault();
-      selectHero(filtered[highlightedIndex].slug);
-    } else if (e.key === 'Escape') {
+      selectHero(visibleOptions[highlightedIndex].slug);
+    } else if (e.key === 'Escape' && isOpen) {
       e.stopPropagation();
       setIsOpen(false);
       setQuery('');
@@ -104,17 +118,22 @@ export function HeroCombobox({
   }
 
   const displayValue = isOpen ? query : selectedHero?.name ?? '';
+  const activeOptionId =
+    isOpen && visibleOptions[highlightedIndex]
+      ? `${baseId}-option-${visibleOptions[highlightedIndex].slug}`
+      : undefined;
 
   return (
     <div ref={containerRef} className={cn('relative w-full sm:w-64', className)}>
       {/* Synchronized native select preserves accessible label & direct change compatibility */}
       <select
         aria-label={label}
-        value={value}
+        value={selectedHero ? selectedHero.slug : ''}
         onChange={(e) => onChange(e.target.value)}
         tabIndex={-1}
         className="sr-only"
       >
+        {!selectedHero && <option value="">Choose hero...</option>}
         {availableHeroes.map((h) => (
           <option key={h.slug} value={h.slug}>
             {h.name} ({h.lanes.join('/')})
@@ -137,11 +156,14 @@ export function HeroCombobox({
         )}
 
         <input
+          ref={inputRef}
           id={id}
           type="text"
           role="combobox"
+          aria-label={placeholder}
           aria-expanded={isOpen}
           aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
           aria-autocomplete="list"
           value={displayValue}
           onFocus={() => {
@@ -164,6 +186,7 @@ export function HeroCombobox({
             onMouseDown={(e) => {
               e.preventDefault();
               setQuery('');
+              inputRef.current?.focus();
             }}
             aria-label="Clear hero filter"
             className="cursor-pointer rounded p-0.5 text-ink-secondary hover:text-ink-primary"
@@ -176,7 +199,11 @@ export function HeroCombobox({
             tabIndex={-1}
             onMouseDown={(e) => {
               e.preventDefault();
-              setIsOpen((v) => !v);
+              setIsOpen((v) => {
+                const next = !v;
+                if (next) inputRef.current?.focus();
+                return next;
+              });
             }}
             aria-label="Toggle hero list"
             className="cursor-pointer rounded p-0.5 text-ink-secondary hover:text-ink-primary"
@@ -192,17 +219,18 @@ export function HeroCombobox({
           role="listbox"
           className="absolute left-0 right-0 top-full z-40 mt-1 max-h-60 overflow-y-auto rounded-lg border border-tactical-border bg-panel p-1 shadow-2xl"
         >
-          {filtered.length === 0 ? (
+          {visibleOptions.length === 0 ? (
             <div className="px-2.5 py-4 text-center text-xs text-ink-secondary">
-              No heroes match "{query}".
+              {query.trim() ? `No heroes match "${query}".` : 'No heroes available.'}
             </div>
           ) : (
-            filtered.slice(0, 60).map((hero, idx) => {
+            visibleOptions.map((hero, idx) => {
               const isSelected = hero.slug === value;
               const isHighlighted = idx === highlightedIndex;
               return (
                 <div
                   key={hero.slug}
+                  id={`${baseId}-option-${hero.slug}`}
                   role="option"
                   aria-selected={isSelected}
                   onMouseDown={(e) => {

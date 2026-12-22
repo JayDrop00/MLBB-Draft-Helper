@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Pencil, Plus, Search, Trash2, X } from '@/components/icons';
 import { HeroAvatar } from '../HeroAvatar';
 import { Button } from '../ui/button';
@@ -285,7 +285,7 @@ export function ManageMatchupsDrawer({
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium text-ink-secondary">Score (0.1â€“10)</span>
+                <span className="text-[11px] font-medium text-ink-secondary">Score (0.1–10)</span>
                 <Input
                   type="number"
                   min={0.1}

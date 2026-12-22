@@ -204,5 +204,8 @@ describe('Hero Counter Matrix — Competitive Hero Scouting Workspace', () => {
     // Delete button calls onDeleteCounter with exact (heroSlug, counterHeroSlug)
     fireEvent.click(within(list).getByTitle('Remove this counter edge'));
     expect(onDeleteCounter).toHaveBeenCalledWith('khufra', 'diggie');
+
+    // Score label renders proper en-dash without UTF-8 mojibake
+    expect(within(drawer).getByText('Score (0.1–10)')).toBeInTheDocument();
   });
 });

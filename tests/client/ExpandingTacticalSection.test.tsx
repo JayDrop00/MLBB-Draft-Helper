@@ -213,5 +213,15 @@ describe('ExpandingTacticalSection dual-slot scoped drag-and-drop (Review Focus 
     expect(screen.queryByText(/Pre-Match Scouting Reminders/i)).not.toBeInTheDocument();
     fireEvent.click(toggleBtn);
     expect(screen.getByText(/Pre-Match Scouting Reminders/i)).toBeInTheDocument();
+
+    // When an open dialog is present, "/" must NOT hijack focus behind the modal
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.tabIndex = -1;
+    document.body.appendChild(modal);
+    modal.focus();
+    fireEvent.keyDown(modal, { key: '/', bubbles: true });
+    expect(document.activeElement).not.toBe(searchInput);
+    document.body.removeChild(modal);
   });
 });

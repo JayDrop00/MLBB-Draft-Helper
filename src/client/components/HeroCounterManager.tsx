@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Crosshair, ShieldAlert, SlidersHorizontal, Swords } from '@/components/icons';
 import { Button } from './ui/button';
 import { MatchupHeroCard } from './counter-matrix/MatchupHeroCard';
@@ -105,7 +105,7 @@ export function HeroCounterManager({
   return (
     <main className="min-h-[calc(100vh-52px)] w-full bg-canvas text-ink-primary">
       <div className="mx-auto flex max-w-[1600px] flex-col gap-5 p-4 sm:gap-6 sm:p-6">
-        {/* SECTION A â€” COMPACT TOP HEADER */}
+        {/* SECTION A — COMPACT TOP HEADER */}
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-tactical-border bg-panel px-4 py-3 sm:px-5">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-ally/35 bg-ally/10 text-ally">
@@ -127,7 +127,7 @@ export function HeroCounterManager({
               <strong className="text-ink-primary">{visibleCounters.length}</strong> Recorded Matchups
             </span>
 
-            {/* Source filter â€” mirrors the Manage Matchups drawer control.
+            {/* Source filter — mirrors the Manage Matchups drawer control.
                 aria-labels keep accessible names unique so the directory's "All"
                 role pill and the drawer's "Coach" button stay unambiguous in tests. */}
             <div
@@ -175,12 +175,12 @@ export function HeroCounterManager({
           </div>
         </header>
 
-        {/* SECTION B â€” THREE-COLUMN HERO MATCHUP BOARD */}
+        {/* SECTION B — THREE-COLUMN HERO MATCHUP BOARD */}
         <section
           aria-label="Hero Matchup Board"
           className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_270px_1fr] lg:gap-5"
         >
-          {/* LEFT PANEL â€” THREATS (Unfavorable Matchups) */}
+          {/* LEFT PANEL — THREATS (Unfavorable Matchups) */}
           <div className="order-2 flex flex-col rounded-xl border border-tactical-border border-t-2 border-t-enemy bg-panel p-4 lg:order-1">
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-tactical-border/70 pb-2.5">
               <div className="flex items-center gap-2">
@@ -206,7 +206,7 @@ export function HeroCounterManager({
                     {selected
                       ? sourceFilter === 'ALL'
                         ? `Add heroes that beat ${selected.name} via Manage Matchups.`
-                        : `No ${sourceFilter === 'coach' ? 'Coach' : 'API/Seed'} threats â€” switch the source filter to see others.`
+                        : `No ${sourceFilter === 'coach' ? 'Coach' : 'API/Seed'} threats — switch the source filter to see others.`
                       : 'Select a hero below to inspect threats.'}
                   </p>
                 </div>
@@ -227,7 +227,7 @@ export function HeroCounterManager({
             </div>
           </div>
 
-          {/* CENTER PANEL â€” SELECTED HERO PROFILE (Focal Point; stays at top on mobile) */}
+          {/* CENTER PANEL — SELECTED HERO PROFILE (Focal Point; stays at top on mobile) */}
           <div className="order-1 flex flex-col lg:order-2">
             <SelectedHeroProfile
               hero={selected}
@@ -237,7 +237,7 @@ export function HeroCounterManager({
             />
           </div>
 
-          {/* RIGHT PANEL â€” FAVORABLE MATCHUPS */}
+          {/* RIGHT PANEL — FAVORABLE MATCHUPS */}
           <div className="order-3 flex flex-col rounded-xl border border-tactical-border border-t-2 border-t-positive bg-panel p-4">
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-tactical-border/70 pb-2.5">
               <div className="flex items-center gap-2">
@@ -267,7 +267,7 @@ export function HeroCounterManager({
                     {selected
                       ? sourceFilter === 'ALL'
                         ? `Record heroes that ${selected.name} counters via Manage Matchups.`
-                        : `No ${sourceFilter === 'coach' ? 'Coach' : 'API/Seed'} favorable matchups â€” switch the source filter to see others.`
+                        : `No ${sourceFilter === 'coach' ? 'Coach' : 'API/Seed'} favorable matchups — switch the source filter to see others.`
                       : 'Select a hero below to inspect favorable matchups.'}
                   </p>
                 </div>
@@ -289,7 +289,7 @@ export function HeroCounterManager({
           </div>
         </section>
 
-        {/* SECTION C â€” FULL-WIDTH HERO DIRECTORY */}
+        {/* SECTION C — FULL-WIDTH HERO DIRECTORY */}
         <HeroDirectory
           heroes={heroes}
           counters={visibleCounters}

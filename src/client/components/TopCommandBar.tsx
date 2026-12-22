@@ -197,9 +197,9 @@ export function TopCommandBar({
       {/* Row 2 — Live Match Control Strip (shown on Live Draft view) */}
       {activeView === 'draft' && (
         <div className="border-t border-tactical-border/70 bg-canvas/85">
-          <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+          <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-1.5 px-3 py-1.5">
             {/* Matchup Selectors + First Pick Toggle */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <div className="flex items-center gap-1.5 rounded-md border border-tactical-border bg-panel px-2 py-1 text-xs">
                 <span className="h-2 w-2 rounded-full bg-ally" aria-hidden="true" />
                 <label htmlFor="our-team-select" className="sr-only">
@@ -280,8 +280,9 @@ export function TopCommandBar({
 
               <div
                 data-testid="turn-progress-ribbon"
+                role="group"
                 aria-label="20-turn draft progress"
-                className="hidden md:flex items-center gap-0.5 rounded-md border border-tactical-border/80 bg-panel px-2 py-1.5"
+                className="hidden 2xl:flex items-center gap-0.5 rounded-md border border-tactical-border/80 bg-panel px-2 py-1.5"
               >
                 {turnSequence.map((step, idx) => {
                   const board = step.side === 'left' ? state.left : state.right;

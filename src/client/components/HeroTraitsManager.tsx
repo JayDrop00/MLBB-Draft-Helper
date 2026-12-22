@@ -25,7 +25,7 @@ export interface HeroTraitsManagerProps {
   syncStatus: SyncStatus;
   isSyncing: boolean;
   onSyncMlbbDex: () => void;
-  onSaveOverride: (slug: string, patch: Omit<HeroOverride, 'slug'>) => Promise<void>;
+  onSaveOverride: (slug: string, patch: Omit<HeroOverride, 'slug'>) => Promise<boolean | void>;
 }
 
 export function HeroTraitsManager({
@@ -74,7 +74,8 @@ export function HeroTraitsManager({
   }, [heroes, query, roleFilter, laneFilter, metaOnly]);
 
   async function saveWithFeedback(slug: string, patch: Omit<HeroOverride, 'slug'>) {
-    await onSaveOverride(slug, patch);
+    const result = await onSaveOverride(slug, patch);
+    if (result === false) return;
     setSavedSlugs((prev) => ({ ...prev, [slug]: true }));
     const existing = timersRef.current.get(slug);
     if (existing !== undefined) window.clearTimeout(existing);
@@ -364,7 +365,9 @@ export function HeroTraitsManager({
 
                   {/* Coach Hero Note */}
                   <Input
+                    key={`${hero.slug}:${hero.globalNote}`}
                     defaultValue={hero.globalNote}
+                    aria-label={`Coach note for ${hero.name}`}
                     placeholder="Coach note (e.g. Ban Diggie before locking)..."
                     onBlur={(e) => {
                       if (e.target.value !== hero.globalNote) {

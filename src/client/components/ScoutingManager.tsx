@@ -166,18 +166,34 @@ export function ScoutingManager({
     });
   }
 
+  function handleSelectCounterTarget(slug: string) {
+    setCounterTargetSlug(slug);
+    if (slug && slug === counterPickSlug) {
+      const fallback = heroes.find((h) => h.slug !== slug)?.slug ?? '';
+      setCounterPickSlug(fallback);
+    }
+  }
+
   function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setImportError(null);
     const reader = new FileReader();
     reader.onload = async () => {
+      let parsed: Partial<ExportBundle>;
       try {
-        const parsed = JSON.parse(String(reader.result)) as Partial<ExportBundle>;
+        parsed = JSON.parse(String(reader.result)) as Partial<ExportBundle>;
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'Invalid JSON syntax';
+        setImportError(`Failed to import bundle: file is not valid JSON (${detail}).`);
+        return;
+      }
+
+      try {
         await onImportBundle(parsed);
       } catch (err) {
-        const detail = err instanceof Error ? err.message : 'Invalid file format';
-        setImportError(`Failed to import bundle: file is not valid JSON (${detail}).`);
+        const detail = err instanceof Error ? err.message : 'Server rejected import bundle';
+        setImportError(`Failed to import bundle: ${detail}`);
       }
     };
     reader.onerror = () => {
@@ -570,7 +586,7 @@ export function ScoutingManager({
                 <HeroCombobox
                   heroes={heroes}
                   value={counterTargetSlug}
-                  onChange={setCounterTargetSlug}
+                  onChange={handleSelectCounterTarget}
                   label="Target hero to counter"
                   placeholder="Enemy hero..."
                   className="sm:w-48"

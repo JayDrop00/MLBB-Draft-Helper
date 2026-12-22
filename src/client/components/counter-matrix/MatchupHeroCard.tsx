@@ -1,4 +1,4 @@
-﻿import { Pencil, Trash2 } from '@/components/icons';
+import { Pencil, Trash2 } from '@/components/icons';
 import { HeroAvatar } from '../HeroAvatar';
 import { cn } from '@/lib/utils';
 import type { CounterEdge, HeroRecord } from '@shared/types';

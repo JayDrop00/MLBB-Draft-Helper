@@ -208,9 +208,11 @@ export function App() {
   }, [pushToast]);
 
   const handleSaveHeroOverride = useCallback(
-    async (slug: string, patch: Omit<HeroOverride, 'slug'>) => {
-      setHeroes((prev) =>
-        prev.map((h) =>
+    async (slug: string, patch: Omit<HeroOverride, 'slug'>): Promise<boolean> => {
+      let previousHero: HeroRecord | undefined;
+      setHeroes((prev) => {
+        previousHero = prev.find((h) => h.slug === slug);
+        return prev.map((h) =>
           h.slug === slug
             ? {
                 ...h,
@@ -220,14 +222,21 @@ export function App() {
                 isMeta: patch.isMeta ?? h.isMeta,
               }
             : h
-        )
-      );
+        );
+      });
       const updated = await saveHeroOverride(slug, patch);
       if (updated) {
         setHeroes((prev) => prev.map((h) => (h.slug === slug ? updated : h)));
+        return true;
       }
+      if (previousHero) {
+        const revert = previousHero;
+        setHeroes((prev) => prev.map((h) => (h.slug === slug ? revert : h)));
+      }
+      pushToast('Failed to save hero override.', 'error');
+      return false;
     },
-    []
+    [pushToast]
   );
 
   const handleSaveCounter = useCallback(

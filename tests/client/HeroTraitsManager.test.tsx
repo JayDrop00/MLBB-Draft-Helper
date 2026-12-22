@@ -91,4 +91,43 @@ describe('HeroTraitsManager — Expanded Filters, Empty State & Save Feedback', 
       expect(screen.getByText(/Saved/i)).toBeInTheDocument();
     });
   });
+
+  it('does not show a false Saved indicator when onSaveOverride returns false, and updates coach note when prop changes externally', async () => {
+    const onSaveOverride = vi.fn().mockResolvedValue(false);
+    const { rerender } = render(
+      <HeroTraitsManager
+        heroes={HEROES}
+        syncStatus={{ source: 'cache', lastSyncedAt: null, heroCount: HEROES.length }}
+        isSyncing={false}
+        onSyncMlbbDex={vi.fn()}
+        onSaveOverride={onSaveOverride}
+      />
+    );
+
+    const noteInputs = screen.getAllByPlaceholderText(/Coach note/i) as HTMLInputElement[];
+    fireEvent.change(noteInputs[0], { target: { value: 'Failed save note' } });
+    fireEvent.blur(noteInputs[0]);
+
+    await waitFor(() => {
+      expect(onSaveOverride).toHaveBeenCalledWith('khufra', { globalNote: 'Failed save note' });
+    });
+    expect(screen.queryByText(/Saved/i)).not.toBeInTheDocument();
+
+    // External update (e.g. MLBBDex sync) refreshes the note input rather than retaining stale text
+    const refreshed = HEROES.map((h) =>
+      h.slug === 'khufra' ? { ...h, globalNote: 'Synced note from server' } : h
+    );
+    rerender(
+      <HeroTraitsManager
+        heroes={refreshed}
+        syncStatus={{ source: 'mlbbdex', lastSyncedAt: null, heroCount: refreshed.length }}
+        isSyncing={false}
+        onSyncMlbbDex={vi.fn()}
+        onSaveOverride={onSaveOverride}
+      />
+    );
+    expect((screen.getAllByPlaceholderText(/Coach note/i)[0] as HTMLInputElement).value).toBe(
+      'Synced note from server'
+    );
+  });
 });

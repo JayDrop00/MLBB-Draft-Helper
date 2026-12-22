@@ -122,6 +122,13 @@ export function ExpandingTacticalSection({
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
+      if (
+        (typeof target?.closest === 'function' && target.closest('[role="dialog"]')) ||
+        document.querySelector('[role="dialog"]')
+      ) {
+        return;
+      }
+
       const tag = target?.tagName;
       const isTextControl =
         tag === 'INPUT' ||

@@ -1,4 +1,4 @@
-﻿import { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Search, X } from '@/components/icons';
 import { HeroAvatar } from '../HeroAvatar';
 import { Input } from '../ui/input';

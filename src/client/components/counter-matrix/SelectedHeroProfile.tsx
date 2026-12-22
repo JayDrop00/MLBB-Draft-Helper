@@ -1,4 +1,4 @@
-﻿import { Plus } from '@/components/icons';
+import { Plus } from '@/components/icons';
 import { HeroAvatar } from '../HeroAvatar';
 import { LaneIconRow } from '../LaneIcon';
 import { Button } from '../ui/button';
