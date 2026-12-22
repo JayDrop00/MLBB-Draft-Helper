@@ -3,12 +3,14 @@ import {
   buildTurnSequence,
   buildTurnWindows,
   canCommitActiveWindow,
+  clearStagedSlot,
   commitActiveWindow,
   createInitialDraftState,
   getActiveWindow,
   setFirstPickSide,
   stageHeroInSlot,
   stageHeroNextOpenSlot,
+  swapStagedSlots,
   undoDraft,
   redoDraft,
 } from '../../src/shared/draft-engine';
@@ -116,5 +118,42 @@ describe('4-phase MLBB tournament draft engine', () => {
     expect(state.right.bans[0]).toBeNull();
     state = redoDraft(state);
     expect(state.right.bans[0]).toBe('joy');
+  });
+
+  it('supports clearStagedSlot, swapStagedSlots, undo/redo across double-pick windows, and completes all 20 turns', () => {
+    let state = createInitialDraftState('left');
+    const twentyHeroes = Array.from({ length: 20 }, (_, i) => `hero-${i + 1}`);
+    let cursor = 0;
+
+    while (getActiveWindow(state) !== null) {
+      const win = getActiveWindow(state)!;
+      if (win.steps.length === 2 && cursor === 7) {
+        state = stageHeroInSlot(state, 0, twentyHeroes[cursor]);
+        state = stageHeroInSlot(state, 1, twentyHeroes[cursor + 1]);
+        // Test clear and swap helpers explicitly
+        state = swapStagedSlots(state);
+        expect(state.stagedSlots).toEqual([twentyHeroes[cursor + 1], twentyHeroes[cursor]]);
+        state = clearStagedSlot(state, 0);
+        expect(state.stagedSlots[0]).toBeNull();
+        state = stageHeroInSlot(state, 0, twentyHeroes[cursor + 1]);
+        state = commitActiveWindow(state);
+        // Undo & redo a double-pick window
+        state = undoDraft(state);
+        expect(getActiveWindow(state)?.steps).toHaveLength(2);
+        state = redoDraft(state);
+        cursor += 2;
+      } else {
+        for (let offset = 0; offset < win.steps.length; offset++) {
+          state = stageHeroInSlot(state, offset, twentyHeroes[cursor++]);
+        }
+        state = commitActiveWindow(state);
+      }
+    }
+
+    expect(getActiveWindow(state)).toBeNull();
+    expect(state.left.bans.every(Boolean)).toBe(true);
+    expect(state.right.bans.every(Boolean)).toBe(true);
+    expect(state.left.picks.every(Boolean)).toBe(true);
+    expect(state.right.picks.every(Boolean)).toBe(true);
   });
 });

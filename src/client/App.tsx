@@ -2,17 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createDraftLog,
   createScoutingProfile,
+  deleteCounter,
   deleteScoutingProfile,
   fetchBootstrap,
   fetchExportBundle,
   fetchHeroCounters,
   postImportBundle,
   removeDraftLog,
+  saveCounter,
   saveHeroOverride,
   syncMlbbDexHeroes,
   updateScoutingProfile,
+  type CounterSaveInput,
 } from './api';
 import { ExpandingTacticalSection } from './components/ExpandingTacticalSection';
+import { HeroCounterManager } from './components/HeroCounterManager';
 import { HeroTraitsManager } from './components/HeroTraitsManager';
 import { ScoutingManager } from './components/ScoutingManager';
 import { TopCommandBar, type ActiveAppView } from './components/TopCommandBar';
@@ -162,6 +166,7 @@ export function App() {
                 traits: patch.traits ?? h.traits,
                 lanes: patch.lanes && patch.lanes.length > 0 ? patch.lanes : h.lanes,
                 globalNote: patch.globalNote ?? h.globalNote,
+                isMeta: patch.isMeta ?? h.isMeta,
               }
             : h
         )
@@ -174,8 +179,17 @@ export function App() {
     []
   );
 
-  const handleCreateProfile = useCallback(async (isOurTeam: boolean) => {
-    try {
+  const handleSaveCounter = useCallback(async (input: CounterSaveInput) => {
+    const merged = await saveCounter(input);
+    if (merged) setCounters(merged);
+  }, []);
+
+  const handleDeleteCounter = useCallback(async (heroSlug: string, counterHeroSlug: string) => {
+    const merged = await deleteCounter(heroSlug, counterHeroSlug);
+    if (merged) setCounters(merged);
+  }, []);
+
+  const handleCreateProfile = useCallback(async (isOurTeam: boolean) => {    try {
       const created = await createScoutingProfile({
         name: isOurTeam ? 'New Squad Profile' : 'New Opponent Scouting',
         isOurTeam,
@@ -340,6 +354,15 @@ export function App() {
           isSyncing={isSyncing}
           onSyncMlbbDex={handleSyncMlbbDex}
           onSaveOverride={handleSaveHeroOverride}
+        />
+      )}
+
+      {activeView === 'counters' && (
+        <HeroCounterManager
+          heroes={heroes}
+          counters={counters}
+          onSaveCounter={handleSaveCounter}
+          onDeleteCounter={handleDeleteCounter}
         />
       )}
 

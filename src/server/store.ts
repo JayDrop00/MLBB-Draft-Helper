@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  CounterEdge,
   ExportBundle,
   HeroOverride,
   HeroRecord,
@@ -64,6 +65,7 @@ export function createLocalStore(storeDir: string) {
   const profilesFile = path.join(storeDir, 'profiles.json');
   const overridesFile = path.join(storeDir, 'hero-overrides.json');
   const logsFile = path.join(storeDir, 'draft-logs.json');
+  const countersFile = path.join(storeDir, 'counters.json');
 
   if (!fs.existsSync(profilesFile)) {
     writeJsonFile(profilesFile, createStarterProfiles());
@@ -133,6 +135,7 @@ export function createLocalStore(storeDir: string) {
       traits: patch.traits !== undefined ? patch.traits : current.traits,
       lanes: patch.lanes !== undefined ? patch.lanes : current.lanes,
       globalNote: patch.globalNote !== undefined ? patch.globalNote : current.globalNote,
+      isMeta: patch.isMeta !== undefined ? patch.isMeta : current.isMeta,
     };
     overrides[slug] = next;
     writeJsonFile(overridesFile, overrides);
@@ -149,8 +152,47 @@ export function createLocalStore(storeDir: string) {
         traits: ov.traits !== undefined ? ov.traits : hero.traits,
         lanes: ov.lanes !== undefined && ov.lanes.length > 0 ? ov.lanes : hero.lanes,
         globalNote: ov.globalNote !== undefined ? ov.globalNote : hero.globalNote,
+        isMeta: ov.isMeta !== undefined ? ov.isMeta : hero.isMeta,
       };
     });
+  }
+
+  /** Coach-authored counter edges (survives MLBBDex re-syncs, merged over API/seed data). */
+  function getCounterOverrides(): CounterEdge[] {
+    return readJsonFile<CounterEdge[]>(countersFile, []);
+  }
+
+  function upsertCounterOverride(input: {
+    heroSlug: string;
+    counterHeroSlug: string;
+    score: number;
+    note?: string;
+  }): CounterEdge {
+    const heroSlug = input.heroSlug.trim().toLowerCase();
+    const counterHeroSlug = input.counterHeroSlug.trim().toLowerCase();
+    const list = getCounterOverrides().filter(
+      (e) => !(e.heroSlug === heroSlug && e.counterHeroSlug === counterHeroSlug)
+    );
+    const edge: CounterEdge = {
+      heroSlug,
+      counterHeroSlug,
+      score: input.score,
+      source: 'coach',
+    };
+    if (input.note && input.note.trim()) edge.note = input.note.trim();
+    list.push(edge);
+    writeJsonFile(countersFile, list);
+    return edge;
+  }
+
+  function deleteCounterOverride(heroSlug: string, counterHeroSlug: string): boolean {
+    const a = heroSlug.trim().toLowerCase();
+    const b = counterHeroSlug.trim().toLowerCase();
+    const list = getCounterOverrides();
+    const filtered = list.filter((e) => !(e.heroSlug === a && e.counterHeroSlug === b));
+    if (filtered.length === list.length) return false;
+    writeJsonFile(countersFile, filtered);
+    return true;
   }
 
   function getDraftLogs(): SavedDraftLog[] {
@@ -187,16 +229,21 @@ export function createLocalStore(storeDir: string) {
     };
   }
 
+  /** Non-destructive import: upserts by id so a teammate's partial pack never wipes existing data. */
   function importBundle(bundle: Partial<ExportBundle>): ExportBundle {
     if (Array.isArray(bundle.profiles) && bundle.profiles.length > 0) {
-      writeJsonFile(profilesFile, bundle.profiles);
+      const merged = new Map(getProfiles().map((p) => [p.id, p]));
+      for (const profile of bundle.profiles) merged.set(profile.id, profile);
+      writeJsonFile(profilesFile, Array.from(merged.values()));
     }
-    if (bundle.heroOverrides && typeof bundle.heroOverrides === 'object') {
-      const merged = { ...getHeroOverrides(), ...bundle.heroOverrides };
-      writeJsonFile(overridesFile, merged);
+    if (bundle.heroOverrides && typeof bundle.heroOverrides === 'object' && !Array.isArray(bundle.heroOverrides)) {
+      writeJsonFile(overridesFile, { ...getHeroOverrides(), ...bundle.heroOverrides });
     }
-    if (Array.isArray(bundle.draftLogs)) {
-      writeJsonFile(logsFile, bundle.draftLogs);
+    if (Array.isArray(bundle.draftLogs) && bundle.draftLogs.length > 0) {
+      const merged = new Map(getDraftLogs().map((l) => [l.id, l]));
+      for (const log of bundle.draftLogs) merged.set(log.id, log);
+      const sorted = Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      writeJsonFile(logsFile, sorted);
     }
     return exportBundle();
   }
@@ -209,6 +256,9 @@ export function createLocalStore(storeDir: string) {
     getHeroOverrides,
     upsertHeroOverride,
     applyOverrides,
+    getCounterOverrides,
+    upsertCounterOverride,
+    deleteCounterOverride,
     getDraftLogs,
     saveDraftLog,
     deleteDraftLog,

@@ -47,6 +47,10 @@ export function HeroTraitsManager({
     });
   }, [heroes, query, roleFilter]);
 
+  function toggleMeta(hero: HeroRecord) {
+    onSaveOverride(hero.slug, { isMeta: !hero.isMeta });
+  }
+
   function toggleTrait(hero: HeroRecord, trait: CompTrait) {
     const exists = hero.traits.includes(trait);
     const nextTraits = exists
@@ -137,11 +141,39 @@ export function HeroTraitsManager({
                     <span className="text-[11px] text-[#94A3B8]">{hero.roles.join(' / ')}</span>
                   </div>
                 </div>
-                {hero.winRate !== undefined && (
-                  <Badge variant="positive" className="font-mono-num">
-                    {hero.winRate.toFixed(1)}% WR
-                  </Badge>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {hero.isMeta && (
+                    <Badge variant="positive" className="font-mono-num">
+                      META
+                    </Badge>
+                  )}
+                  {hero.winRate !== undefined && (
+                    <Badge variant="positive" className="font-mono-num">
+                      {hero.winRate.toFixed(1)}% WR
+                    </Badge>
+                  )}
+                </div>
+              </div>
+
+              {/* Meta Tier Tag — top-priority tier in live-draft suggestions */}
+              <div>
+                <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                  Live Draft Priority Tag
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toggleMeta(hero)}
+                  aria-pressed={Boolean(hero.isMeta)}
+                  title="Meta heroes always rank above scouted picks and counter advantages in Live Draft suggestions"
+                  className={cn(
+                    'rounded px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider border cursor-pointer transition-colors',
+                    hero.isMeta
+                      ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FBBF24]'
+                      : 'border-[#1E2D4A] bg-[#060B16] text-[#64748B] hover:text-[#CBD5E1]'
+                  )}
+                >
+                  {hero.isMeta ? '★ Meta' : 'Meta'}
+                </button>
               </div>
 
               {/* 6 Wireframe Composition Traits */}

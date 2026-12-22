@@ -68,6 +68,8 @@ export interface HeroRecord {
   winRate?: number;
   banRate?: number;
   pickRate?: number;
+  /** Coach-curated "Meta" tag — top-priority tier in live-draft suggestions. */
+  isMeta?: boolean;
 }
 
 export interface HeroOverride {
@@ -75,6 +77,7 @@ export interface HeroOverride {
   traits?: CompTrait[];
   lanes?: Lane[];
   globalNote?: string;
+  isMeta?: boolean;
 }
 
 export interface CounterEdge {
@@ -158,8 +161,13 @@ export interface SuggestedHeroCandidate {
   hero: HeroRecord;
   score: number;
   reasons: string[];
+  /** Pre-match scouted: comfort pool, flex disguise, or priority-ban target. */
   isComfort?: boolean;
   isPriorityBan?: boolean;
+  /** Hero carries the coach-curated Meta tag from the Hero Traits tab. */
+  isMeta?: boolean;
+  /** Candidate has a recorded advantage/disadvantage edge vs the opposing lineup. */
+  hasCounterEdge?: boolean;
 }
 
 export interface SuggestionBucket {

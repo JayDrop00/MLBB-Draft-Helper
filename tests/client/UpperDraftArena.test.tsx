@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { UpperDraftArena } from '../../src/client/components/UpperDraftArena';
+import { HeroAvatar } from '../../src/client/components/HeroAvatar';
 import { createInitialDraftState, stageHeroInSlot } from '../../src/shared/draft-engine';
 import { analyzeTeamComposition } from '../../src/shared/comp-analyzer';
 import type { HeroRecord } from '../../src/shared/types';
@@ -47,5 +48,27 @@ describe('UpperDraftArena wireframe layout & non-droppable display guarantee', (
     expect(topPickSlot.getAttribute('data-droppable')).toBeNull();
     const dropEvent = fireEvent.drop(topPickSlot);
     expect(dropEvent).toBe(true); // unhandled default, no drop handler attached
+  });
+
+  it('recovers HeroAvatar image rendering when hero portraitUrl changes after an earlier load error (Important #9)', () => {
+    const brokenHero: HeroRecord = {
+      ...HEROES.khufra,
+      portraitUrl: 'https://cdn.example/broken.png',
+    };
+    const validHero: HeroRecord = {
+      ...HEROES.khufra,
+      slug: 'fanny',
+      name: 'Fanny',
+      portraitUrl: 'https://cdn.example/fanny-valid.png',
+    };
+
+    const { rerender } = render(<HeroAvatar hero={brokenHero} />);
+    const firstImg = screen.getByRole('img', { name: 'Khufra' });
+    fireEvent.error(firstImg);
+    expect(screen.queryByRole('img')).toBeNull();
+
+    // Re-rendering same mounted HeroAvatar with a new portraitUrl must render the new <img>!
+    rerender(<HeroAvatar hero={validHero} />);
+    expect(screen.getByRole('img', { name: 'Fanny' })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   BookOpen,
+  Crosshair,
   Database,
   RefreshCw,
   RotateCcw,
@@ -21,7 +22,7 @@ import {
   type TeamScoutingProfile,
 } from '@shared/types';
 
-export type ActiveAppView = 'draft' | 'scouting' | 'traits';
+export type ActiveAppView = 'draft' | 'scouting' | 'traits' | 'counters';
 
 export interface TopCommandBarProps {
   state: DraftState;
@@ -247,6 +248,19 @@ export function TopCommandBar({
           >
             <Database className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Hero Traits</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeView('counters')}
+            aria-pressed={activeView === 'counters'}
+            className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+              activeView === 'counters'
+                ? 'bg-[#162038] text-[#F8FAFC]'
+                : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+            }`}
+          >
+            <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Hero Counters</span>
           </button>
         </nav>
       </div>

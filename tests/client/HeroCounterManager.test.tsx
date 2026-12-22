@@ -2,7 +2,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { HeroCounterManager, type HeroCounterManagerProps } from '../../src/client/components/HeroCounterManager';
+import {
+  HeroCounterManager,
+  type HeroCounterManagerProps,
+} from '../../src/client/components/HeroCounterManager';
 import type { CounterEdge, HeroRecord } from '../../src/shared/types';
 
 const HEROES: HeroRecord[] = [
@@ -13,7 +16,8 @@ const HEROES: HeroRecord[] = [
     lanes: ['Roam'],
     portraitUrl: '',
     traits: ['front', 'pickOff', 'zone'],
-    globalNote: '',
+    globalNote: 'Stops dash assassins',
+    winRate: 51.8,
   },
   {
     slug: 'fanny',
@@ -23,6 +27,7 @@ const HEROES: HeroRecord[] = [
     portraitUrl: '',
     traits: ['burst', 'pickOff'],
     globalNote: '',
+    winRate: 52.4,
   },
   {
     slug: 'diggie',
@@ -32,12 +37,13 @@ const HEROES: HeroRecord[] = [
     portraitUrl: '',
     traits: ['zone', 'sustain'],
     globalNote: '',
+    winRate: 53.5,
   },
 ];
 
 const COUNTERS: CounterEdge[] = [
-  { heroSlug: 'fanny', counterHeroSlug: 'khufra', score: 5.4, source: 'mlbbdex', note: 'Bouncing Ball' },
-  { heroSlug: 'khufra', counterHeroSlug: 'diggie', score: 4.5, source: 'coach', note: 'Time Journey cleanses' },
+  { heroSlug: 'fanny', counterHeroSlug: 'khufra', score: 5.4, source: 'mlbbdex', note: 'Bouncing Ball interrupts cables.' },
+  { heroSlug: 'khufra', counterHeroSlug: 'diggie', score: 6.5, source: 'coach', note: 'Time Journey cleanses knockups.' },
 ];
 
 function setup(overrides?: Partial<HeroCounterManagerProps>) {
@@ -55,51 +61,114 @@ function setup(overrides?: Partial<HeroCounterManagerProps>) {
   return { onSaveCounter, onDeleteCounter };
 }
 
-describe('Hero Counter Matrix view', () => {
-  it('shows Advantage/Disadvantage panels for the selected hero and navigates when a panel hero is clicked', () => {
+describe('Hero Counter Matrix — Competitive Hero Scouting Workspace', () => {
+  it('displays Threats on the left, Selected Hero in center, Favorable Matchups on the right, and navigates when clicking matchup cards', () => {
     setup();
 
-    // Nothing selected yet
-    expect(screen.getByText(/Select a hero on the left/i)).toBeInTheDocument();
+    // Auto-selects Khufra on load so the 3-column Matchup Board is immediately alive
+    const center = screen.getByTestId('selected-hero-profile');
+    expect(within(center).getByText('Khufra')).toBeInTheDocument();
+    expect(within(center).getByText('51.8% WR')).toBeInTheDocument();
 
-    const picker = screen.getByTestId('hero-picker');
-    fireEvent.click(within(picker).getByRole('button', { name: /Khufra/ }));
+    // Left = Threats (Diggie beats Khufra), Right = Favorable Matchups (Khufra beats Fanny)
+    const threats = screen.getByTestId('disadvantage-panel');
+    const favorable = screen.getByTestId('advantage-panel');
+    expect(within(threats).getByTitle('View Diggie')).toBeInTheDocument();
+    expect(within(threats).getByText('High Threat')).toBeInTheDocument();
+    expect(within(favorable).getByTitle('View Fanny')).toBeInTheDocument();
 
-    // heroSlug = beaten hero, counterHeroSlug = hero that wins the matchup
-    expect(screen.getByText('Advantage · Khufra beats')).toBeInTheDocument();
-    expect(screen.getByText('Disadvantage · beats Khufra')).toBeInTheDocument();
-    expect(
-      within(screen.getByTestId('advantage-panel')).getByTitle('View Fanny')
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByTestId('disadvantage-panel')).getByTitle('View Diggie')
-    ).toBeInTheDocument();
-
-    // Clicking Diggie navigates: now Diggie's advantage is Khufra
-    fireEvent.click(within(screen.getByTestId('disadvantage-panel')).getByTitle('View Diggie'));
-    expect(screen.getByText('Advantage · Diggie beats')).toBeInTheDocument();
+    // Clicking Diggie inside Threats immediately navigates to Diggie's matchup profile
+    fireEvent.click(within(threats).getByTitle('View Diggie'));
+    expect(within(screen.getByTestId('selected-hero-profile')).getByText('Diggie')).toBeInTheDocument();
     expect(
       within(screen.getByTestId('advantage-panel')).getByTitle('View Khufra')
     ).toBeInTheDocument();
   });
 
-  it('adds a counter edge in the chosen direction with score and note', async () => {
-    const { onSaveCounter } = setup();
+  it('filters the full-width Hero Directory by search query and role', () => {
+    setup();
+    const directory = screen.getByTestId('hero-picker');
 
-    const picker = screen.getByTestId('hero-picker');
-    fireEvent.click(within(picker).getByRole('button', { name: /Khufra/ }));
+    // Role filter -> Assassin only shows Fanny
+    fireEvent.click(screen.getByRole('button', { name: 'Assassin' }));
+    expect(within(directory).getByRole('button', { name: /Fanny/ })).toBeInTheDocument();
+    expect(within(directory).queryByRole('button', { name: /Khufra/ })).not.toBeInTheDocument();
 
-    const addBtn = screen.getByRole('button', { name: /Add Counter/ });
+    // Reset role to All and search by name
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    const searchInput = screen.getByPlaceholderText('Search heroes...');
+    fireEvent.change(searchInput, { target: { value: 'dig' } });
+    expect(within(directory).getByRole('button', { name: /Diggie/ })).toBeInTheDocument();
+    expect(within(directory).queryByRole('button', { name: /Fanny/ })).not.toBeInTheDocument();
+
+    // Clear search button restores full roster
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(within(directory).getByRole('button', { name: /Khufra/ })).toBeInTheDocument();
+  });
+
+  it('filters Threats, Favorable Matchups, header total and directory badges by matchup source', () => {
+    setup();
+
+    const threatsPanel = screen.getByTestId('disadvantage-panel');
+    const favorablePanel = screen.getByTestId('advantage-panel');
+    const directory = screen.getByTestId('hero-picker');
+    const headerCount = screen.getByTestId('recorded-matchups-count');
+
+    // Default = All: both sources visible (Diggie is coach, Fanny is API/Seed)
+    expect(headerCount).toHaveTextContent('2 Recorded Matchups');
+    expect(within(threatsPanel).getByTitle('View Diggie')).toBeInTheDocument();
+    expect(within(favorablePanel).getByTitle('View Fanny')).toBeInTheDocument();
+
+    // Coach only: Diggie stays, Fanny hides, total drops to 1
+    fireEvent.click(screen.getByRole('button', { name: 'Coach matchups only' }));
+    expect(headerCount).toHaveTextContent('1 Recorded Matchups');
+    expect(within(threatsPanel).getByTitle('View Diggie')).toBeInTheDocument();
+    expect(within(favorablePanel).queryByTitle('View Fanny')).not.toBeInTheDocument();
+    expect(within(favorablePanel).getByText(/switch the source filter/)).toBeInTheDocument();
+    // Directory badges follow: Khufra has 1 recorded matchup, Fanny has none
+    expect(
+      within(within(directory).getByRole('button', { name: /Khufra/ })).getByTitle(
+        '1 recorded matchups'
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(within(directory).getByRole('button', { name: /Fanny/ })).queryByTitle(
+        /recorded matchups/
+      )
+    ).not.toBeInTheDocument();
+
+    // API/Seed only: Fanny stays, Diggie hides, total stays 1 but flips source
+    fireEvent.click(screen.getByRole('button', { name: 'API/Seed matchups only' }));
+    expect(headerCount).toHaveTextContent('1 Recorded Matchups');
+    expect(within(threatsPanel).queryByTitle('View Diggie')).not.toBeInTheDocument();
+    expect(within(threatsPanel).getByText(/switch the source filter/)).toBeInTheDocument();
+    expect(within(favorablePanel).getByTitle('View Fanny')).toBeInTheDocument();
+
+    // Back to All: everything restored
+    fireEvent.click(screen.getByRole('button', { name: 'Show all sources' }));
+    expect(headerCount).toHaveTextContent('2 Recorded Matchups');
+    expect(within(threatsPanel).getByTitle('View Diggie')).toBeInTheDocument();
+    expect(within(favorablePanel).getByTitle('View Fanny')).toBeInTheDocument();
+  });
+
+  it('adds counter relationships in both directions and filters/deletes records inside the Manage Matchups drawer', async () => {
+    const { onSaveCounter, onDeleteCounter } = setup();
+
+    // Open dedicated Manage Matchups slide-out drawer
+    fireEvent.click(screen.getByRole('button', { name: /Manage Matchups/i }));
+    const drawer = screen.getByRole('dialog', { name: 'Manage Matchups' });
+
+    const addBtn = within(drawer).getByRole('button', { name: /Add Counter/ });
     expect(addBtn).toBeDisabled(); // no opponent chosen yet
 
-    fireEvent.change(screen.getByLabelText('Opponent'), { target: { value: 'diggie' } });
-    fireEvent.change(screen.getByLabelText(/Score/), { target: { value: '6.2' } });
-    fireEvent.change(screen.getByPlaceholderText(/Bouncing Ball/), {
+    fireEvent.change(within(drawer).getByLabelText('Opponent'), { target: { value: 'diggie' } });
+    fireEvent.change(within(drawer).getByLabelText(/Score/), { target: { value: '6.2' } });
+    fireEvent.change(within(drawer).getByPlaceholderText(/Bouncing Ball/), {
       target: { value: 'Punishes clumped engage' },
     });
 
-    // Default direction: selected is countered by opponent
-    fireEvent.click(screen.getByRole('button', { name: /Add Counter/ }));
+    // Default direction: Khufra is countered by Diggie
+    fireEvent.click(addBtn);
     expect(onSaveCounter).toHaveBeenCalledWith(
       expect.objectContaining({
         heroSlug: 'khufra',
@@ -109,12 +178,11 @@ describe('Hero Counter Matrix view', () => {
       })
     );
 
-    // Wait for the async save to settle (button returns from "Saving...")
-    await waitFor(() => expect(screen.getByRole('button', { name: /Add Counter/ })).toBeEnabled());
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: /Add Counter/ })).toBeEnabled());
 
-    // Flip direction: selected beats opponent
-    fireEvent.click(screen.getByRole('button', { name: 'Khufra beats' }));
-    fireEvent.click(screen.getByRole('button', { name: /Add Counter/ }));
+    // Flip direction: Khufra beats Diggie
+    fireEvent.click(within(drawer).getByRole('button', { name: /Khufra beats/i }));
+    fireEvent.click(within(drawer).getByRole('button', { name: /Add Counter/ }));
     expect(onSaveCounter).toHaveBeenLastCalledWith(
       expect.objectContaining({
         heroSlug: 'diggie',
@@ -122,20 +190,19 @@ describe('Hero Counter Matrix view', () => {
         score: 6.2,
       })
     );
-  });
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: /Add Counter/ })).toBeEnabled());
 
-  it('deletes an edge from the filterable list and surfaces source filters', () => {
-    const { onDeleteCounter } = setup();
-
-    const list = screen.getByTestId('counter-list');
+    // Filterable Counter List inside Manage Matchups drawer
+    const list = within(drawer).getByTestId('counter-list');
     expect(within(list).getAllByText('countered by')).toHaveLength(2);
 
-    fireEvent.click(within(list).getAllByTitle('Remove this counter edge')[0]);
-    expect(onDeleteCounter).toHaveBeenCalledWith('fanny', 'khufra');
-
-    // Source filter (in the card header above the list): only the coach edge remains
-    fireEvent.click(screen.getByRole('button', { name: 'Coach' }));
+    // Source filter: Coach only leaves Diggie -> Khufra
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Coach' }));
     expect(within(list).getAllByText('countered by')).toHaveLength(1);
     expect(within(list).getByText('Diggie')).toBeInTheDocument();
+
+    // Delete button calls onDeleteCounter with exact (heroSlug, counterHeroSlug)
+    fireEvent.click(within(list).getByTitle('Remove this counter edge'));
+    expect(onDeleteCounter).toHaveBeenCalledWith('khufra', 'diggie');
   });
 });

@@ -117,5 +117,43 @@ describe('turn-reactive 3-bucket suggestion engine', () => {
     const allSuggestedSlugs = ourDoubleAfterSlot0.buckets.flatMap((b) => b.candidates.map((c) => c.hero.slug));
     expect(allSuggestedSlugs).not.toContain('khufra');
     expect(ourDoubleAfterSlot0.activeTeamComp.traitCounts.front).toBeGreaterThanOrEqual(1);
+    // Balance Team Comp stops crediting Ruby for Front once Khufra covers it in Slot 1
+    const rubyBefore = ourDoubleBefore.buckets
+      .find((b) => b.id === 'balanceComp')!
+      .candidates.find((c) => c.hero.slug === 'ruby')!;
+    const rubyAfter = ourDoubleAfterSlot0.buckets
+      .find((b) => b.id === 'balanceComp')!
+      .candidates.find((c) => c.hero.slug === 'ruby')!;
+    expect(rubyBefore.reasons.join(' ')).toMatch(/Fills:.*Front/);
+    expect(rubyAfter.reasons.join(' ')).not.toMatch(/Fills:.*Front/);
+    expect(rubyAfter.score).toBeLessThan(rubyBefore.score);
+  });
+
+  it('strictly prioritizes coach custom counter over higher-scored mlbbdex edge regardless of array order (Important #4)', () => {
+    let state = createInitialDraftState('left');
+    for (const banSlug of ['tigreal', 'ling', 'joy', 'moskov', 'zhuxin', 'claude']) {
+      state = commitActiveWindow(stageHeroNextOpenSlot(state, banSlug));
+    }
+    state = commitActiveWindow(stageHeroNextOpenSlot(state, 'pharsa'));
+    state = commitActiveWindow(stageHeroInSlot(stageHeroInSlot(state, 0, 'fanny'), 1, 'harith'));
+
+    // Put higher-scored mlbbdex edge FIRST and lower-scored coach edge SECOND for same (fanny -> khufra) pair
+    const mixedCounters: CounterEdge[] = [
+      { heroSlug: 'fanny', counterHeroSlug: 'khufra', score: 9.0, source: 'mlbbdex' },
+      { heroSlug: 'fanny', counterHeroSlug: 'khufra', score: 3.5, source: 'coach', note: 'Scrim tested lock' },
+    ];
+
+    const intel = computeTurnIntelligence({
+      state,
+      heroes: HEROES,
+      counters: mixedCounters,
+      ourProfile: OUR_PROFILE,
+      enemyProfile: ENEMY_PROFILE,
+    });
+
+    const khufraCandidate = intel.buckets
+      .find((b) => b.id === 'hardCounter')!
+      .candidates.find((c) => c.hero.slug === 'khufra')!;
+    expect(khufraCandidate.reasons.join(' ')).toContain('Coach Counter vs Fanny (Scrim tested lock)');
   });
 });

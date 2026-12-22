@@ -23,6 +23,53 @@ export interface ComputeTurnIntelligenceParams {
   limit?: number;
 }
 
+/** Strict weak ordering: coach overrides always beat public stats, then higher score wins. */
+function compareCounterEdges(a: CounterEdge, b: CounterEdge): number {
+  if (a.source === 'coach' && b.source !== 'coach') return -1;
+  if (b.source === 'coach' && a.source !== 'coach') return 1;
+  return b.score - a.score;
+}
+
+export function pickBestCounterEdge(
+  counters: CounterEdge[],
+  targetSlug: string,
+  counterSlug: string
+): CounterEdge | undefined {
+  return counters
+    .filter((e) => e.heroSlug === targetSlug && e.counterHeroSlug === counterSlug && e.score > 0)
+    .sort(compareCounterEdges)[0];
+}
+
+/**
+ * Strict priority tiers for live-draft suggestions:
+ * 0 = Meta tag > 1 = pre-match scouted (comfort / priority ban) > 2 = counter-advantage > 3 = base.
+ * Score only breaks ties inside the same tier.
+ */
+export function candidatePriorityTier(candidate: SuggestedHeroCandidate): number {
+  if (candidate.isMeta) return 0;
+  if (candidate.isComfort || candidate.isPriorityBan) return 1;
+  if (candidate.hasCounterEdge) return 2;
+  return 3;
+}
+
+export function compareSuggestedCandidates(
+  a: SuggestedHeroCandidate,
+  b: SuggestedHeroCandidate
+): number {
+  const tierDiff = candidatePriorityTier(a) - candidatePriorityTier(b);
+  if (tierDiff !== 0) return tierDiff;
+  return b.score - a.score;
+}
+
+/** True when `heroSlug` has a recorded edge against any of the target slugs. */
+function heroHasCounterEdgeTo(
+  allCounters: CounterEdge[],
+  targetSlugs: string[],
+  heroSlug: string
+): boolean {
+  return targetSlugs.some((slug) => Boolean(pickBestCounterEdge(allCounters, slug, heroSlug)));
+}
+
 function uniqueStrings(items: string[]): string[] {
   return Array.from(new Set(items.filter(Boolean)));
 }
@@ -33,7 +80,7 @@ export function computeTurnIntelligence({
   counters,
   ourProfile,
   enemyProfile,
-  limit = 5,
+  limit = 15,
 }: ComputeTurnIntelligenceParams): TurnIntelligence {
   const heroMap = new Map<string, HeroRecord>(heroes.map((h) => [h.slug, h]));
   const activeWindow = getActiveWindow(state);
@@ -204,17 +251,13 @@ function buildPickBuckets({
       const comfort = activeComfortMap.get(hero.slug);
       const viableLanes = getHeroViableLanes(hero, activeComfortMap);
       const matchingOpenLanes = viableLanes.filter((l) => openLaneSet.has(l));
+      let hasCounterEdge = false;
 
       if (opposingPicks.length > 0) {
         for (const enemyHero of opposingPicks) {
-          const matchingEdges = allCounters.filter(
-            (e) => e.heroSlug === enemyHero.slug && e.counterHeroSlug === hero.slug && e.score > 0
-          );
-          if (matchingEdges.length > 0) {
-            // Prefer coach custom counter if present, else highest score
-            const best = matchingEdges.sort((a, b) =>
-              a.source === 'coach' && b.source !== 'coach' ? -1 : b.score - a.score
-            )[0];
+          const best = pickBestCounterEdge(allCounters, enemyHero.slug, hero.slug);
+          if (best) {
+            hasCounterEdge = true;
             const weight = best.source === 'coach' ? 6 : 4.5;
             score += best.score * weight;
             reasons.push(
@@ -227,10 +270,9 @@ function buildPickBuckets({
       } else {
         // Blind 1st Pick fallback: counter opponent's scouted comfort threats + safe high-WR openers
         for (const [oppComfortSlug] of opposingComfortMap) {
-          const edge = allCounters.find(
-            (e) => e.heroSlug === oppComfortSlug && e.counterHeroSlug === hero.slug && e.score > 0
-          );
+          const edge = pickBestCounterEdge(allCounters, oppComfortSlug, hero.slug);
           if (edge) {
+            hasCounterEdge = true;
             const oppName = heroMap.get(oppComfortSlug)?.name ?? oppComfortSlug;
             score += edge.score * 2.5;
             reasons.push(`Pre-counters ${oppName}`);
@@ -250,8 +292,21 @@ function buildPickBuckets({
         reasons.push(comfort.playerOrNote ? `Comfort: ${comfort.playerOrNote}` : 'Scouted Comfort');
       }
 
+      if (opposingPicks.length > 0) {
+        // Tie-breaker so non-counter fillers rank by strength, not alphabetically
+        score += ((hero.winRate ?? 50) - 50) * 0.6 + (hero.banRate ?? 0) * 0.02;
+      }
+
+      if (hero.isMeta) {
+        reasons.unshift('Meta Pick');
+      }
+
       if (reasons.length === 0) {
-        reasons.push(`Strong Opener (${(hero.winRate ?? 50).toFixed(1)}% WR)`);
+        reasons.push(
+          opposingPicks.length > 0
+            ? `Solid Fill (${(hero.winRate ?? 50).toFixed(1)}% WR)`
+            : `Strong Opener (${(hero.winRate ?? 50).toFixed(1)}% WR)`
+        );
       }
 
       return {
@@ -259,9 +314,11 @@ function buildPickBuckets({
         score,
         reasons: uniqueStrings(reasons).slice(0, 3),
         isComfort: Boolean(comfort),
+        isMeta: Boolean(hero.isMeta),
+        hasCounterEdge,
       };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort(compareSuggestedCandidates)
     .slice(0, limit);
 
   // 2. FLEX PICK BUCKET
@@ -271,12 +328,24 @@ function buildPickBuckets({
       const viableLanes = getHeroViableLanes(hero, activeComfortMap);
       const isFlexHero = viableLanes.length >= 2 || Boolean(comfort?.isFlex);
       if (!isFlexHero) {
-        return { hero, score: -999, reasons: [] };
+        return { hero, score: -999, reasons: [], isMeta: Boolean(hero.isMeta) };
       }
 
       const openMatchingLanes = viableLanes.filter((l) => openLaneSet.has(l));
       let score = viableLanes.length * 6 + openMatchingLanes.length * 10;
       const reasons: string[] = [];
+      const hasCounterEdge =
+        heroHasCounterEdgeTo(
+          allCounters,
+          opposingPicks.length > 0
+            ? opposingPicks.map((p) => p.slug)
+            : Array.from(opposingComfortMap.keys()),
+          hero.slug
+        );
+
+      if (hero.isMeta) {
+        reasons.unshift('Meta Pick');
+      }
 
       if (comfort?.isFlex) {
         score += 16;
@@ -298,10 +367,12 @@ function buildPickBuckets({
         score,
         reasons: uniqueStrings(reasons).slice(0, 3),
         isComfort: Boolean(comfort),
+        isMeta: Boolean(hero.isMeta),
+        hasCounterEdge,
       };
     })
     .filter((c) => c.score > -100)
-    .sort((a, b) => b.score - a.score)
+    .sort(compareSuggestedCandidates)
     .slice(0, limit);
 
   // 3. BALANCE TEAM COMPOSITION BUCKET
@@ -321,6 +392,18 @@ function buildPickBuckets({
       const comfort = activeComfortMap.get(hero.slug);
       const viableLanes = getHeroViableLanes(hero, activeComfortMap);
       const openMatchingLanes = viableLanes.filter((l) => openLaneSet.has(l));
+      const hasCounterEdge =
+        heroHasCounterEdgeTo(
+          allCounters,
+          opposingPicks.length > 0
+            ? opposingPicks.map((p) => p.slug)
+            : Array.from(opposingComfortMap.keys()),
+          hero.slug
+        );
+
+      if (hero.isMeta) {
+        reasons.unshift('Meta Pick');
+      }
 
       const filledMissing: string[] = [];
       for (const trait of hero.traits) {
@@ -358,9 +441,11 @@ function buildPickBuckets({
         score,
         reasons: uniqueStrings(reasons).slice(0, 3),
         isComfort: Boolean(comfort),
+        isMeta: Boolean(hero.isMeta),
+        hasCounterEdge,
       };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort(compareSuggestedCandidates)
     .slice(0, limit);
 
   return [
@@ -432,6 +517,11 @@ function buildBanBuckets({
       const reasons: string[] = [];
       const isPriority = targetBanSet.has(hero.slug);
       const oppComfort = opposingComfortMap.get(hero.slug);
+      let hasCounterEdge = false;
+
+      if (hero.isMeta) {
+        reasons.unshift('Meta Ban');
+      }
 
       if (isPriority) {
         score += 35;
@@ -447,12 +537,15 @@ function buildBanBuckets({
 
       // Protect active team's already-locked picks from hard counters (vital in Phase 2 Banning!)
       for (const myPick of activePicks) {
-        const edge = allCounters.find(
-          (e) => e.heroSlug === myPick.slug && e.counterHeroSlug === hero.slug && e.score > 0
-        );
+        const edge = pickBestCounterEdge(allCounters, myPick.slug, hero.slug);
         if (edge) {
-          score += edge.score * 4.5;
-          reasons.push(`Counters ${myPick.name} (+${edge.score.toFixed(1)}%)`);
+          hasCounterEdge = true;
+          score += edge.score * (edge.source === 'coach' ? 6 : 4.5);
+          reasons.push(
+            edge.source === 'coach'
+              ? `Coach: counters ${myPick.name}`
+              : `Counters ${myPick.name} (+${edge.score.toFixed(1)}%)`
+          );
         }
       }
 
@@ -467,9 +560,11 @@ function buildBanBuckets({
         reasons: uniqueStrings(reasons).slice(0, 3),
         isPriorityBan: isPriority,
         isComfort: Boolean(oppComfort),
+        isMeta: Boolean(hero.isMeta),
+        hasCounterEdge,
       };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort(compareSuggestedCandidates)
     .slice(0, limit);
 
   // 2. FLEX THREAT BANS
@@ -478,12 +573,21 @@ function buildBanBuckets({
       const oppComfort = opposingComfortMap.get(hero.slug);
       const viableLanes = getHeroViableLanes(hero, opposingComfortMap);
       if (viableLanes.length < 2 && !oppComfort?.isFlex) {
-        return { hero, score: -999, reasons: [] };
+        return { hero, score: -999, reasons: [], isMeta: Boolean(hero.isMeta) };
       }
 
       const openOppLanes = viableLanes.filter((l) => opposingOpenLanes.has(l));
       let score = viableLanes.length * 5 + openOppLanes.length * 6 + (hero.banRate ?? 0) * 0.35;
       const reasons: string[] = [];
+      const hasCounterEdge = heroHasCounterEdgeTo(
+        allCounters,
+        activePicks.map((p) => p.slug),
+        hero.slug
+      );
+
+      if (hero.isMeta) {
+        reasons.unshift('Meta Ban');
+      }
 
       if (oppComfort?.isFlex) {
         score += 22;
@@ -496,10 +600,12 @@ function buildBanBuckets({
         score,
         reasons: uniqueStrings(reasons).slice(0, 3),
         isComfort: Boolean(oppComfort),
+        isMeta: Boolean(hero.isMeta),
+        hasCounterEdge,
       };
     })
     .filter((c) => c.score > -100)
-    .sort((a, b) => b.score - a.score)
+    .sort(compareSuggestedCandidates)
     .slice(0, limit);
 
   // 3. COMP COMPLETION DENIAL BANS
@@ -510,6 +616,15 @@ function buildBanBuckets({
       const oppComfort = opposingComfortMap.get(hero.slug);
       const viableLanes = getHeroViableLanes(hero, opposingComfortMap);
       const openOppLanes = viableLanes.filter((l) => opposingOpenLanes.has(l));
+      const hasCounterEdge = heroHasCounterEdgeTo(
+        allCounters,
+        activePicks.map((p) => p.slug),
+        hero.slug
+      );
+
+      if (hero.isMeta) {
+        reasons.unshift('Meta Ban');
+      }
 
       if (opposingPicks.length > 0) {
         const deniedMissing = hero.traits.filter((t) => opposingTeamComp.traitCounts[t] === 0);
@@ -538,9 +653,11 @@ function buildBanBuckets({
         score,
         reasons: uniqueStrings(reasons).slice(0, 3),
         isComfort: Boolean(oppComfort),
+        isMeta: Boolean(hero.isMeta),
+        hasCounterEdge,
       };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort(compareSuggestedCandidates)
     .slice(0, limit);
 
   return [

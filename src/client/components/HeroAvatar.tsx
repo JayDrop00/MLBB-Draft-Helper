@@ -21,20 +21,23 @@ function getInitials(name: string): string {
 
 export interface HeroAvatarProps {
   hero?: HeroRecord | null;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   banned?: boolean;
   className?: string;
 }
 
 export function HeroAvatar({ hero, size = 'md', banned = false, className }: HeroAvatarProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  // Track the specific URL that failed so a new portraitUrl on the same mounted slot retries loading
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   const sizeClass =
     size === 'sm'
       ? 'h-8 w-8 text-[11px]'
       : size === 'lg'
         ? 'h-12 w-12 text-sm'
-        : 'h-10 w-10 text-xs';
+        : size === 'xl'
+          ? 'h-24 w-24 text-xl'
+          : 'h-10 w-10 text-xs';
 
   if (!hero) {
     return (
@@ -50,7 +53,7 @@ export function HeroAvatar({ hero, size = 'md', banned = false, className }: Her
 
   const primaryRole = hero.roles[0] ?? 'Fighter';
   const roleStyle = ROLE_ACCENT_STYLES[primaryRole];
-  const showImg = Boolean(hero.portraitUrl) && !imgFailed;
+  const showImg = Boolean(hero.portraitUrl) && failedUrl !== hero.portraitUrl;
 
   return (
     <div
@@ -66,7 +69,7 @@ export function HeroAvatar({ hero, size = 'md', banned = false, className }: Her
         <img
           src={hero.portraitUrl}
           alt={hero.name}
-          onError={() => setImgFailed(true)}
+          onError={() => setFailedUrl(hero.portraitUrl)}
           className="h-full w-full object-cover"
           loading="lazy"
         />

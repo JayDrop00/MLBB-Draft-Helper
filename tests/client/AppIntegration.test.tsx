@@ -84,8 +84,54 @@ describe('Full App coaching workflow integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pre-Match Scouting/i }));
     expect(screen.getByDisplayValue('Watch assassin invade')).toBeInTheDocument();
 
+    // Add a new priority target ban ('chip') in Pre-Match Scouting and verify it surfaces live back on Live Draft!
+    const banSelect = screen.getByLabelText(/Select priority ban hero/i);
+    fireEvent.change(banSelect, { target: { value: 'chip' } });
+    fireEvent.click(screen.getByRole('button', { name: /Add Target Ban/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Live Draft/i }));
+    expect(screen.getByTestId('suggestion-bucket-hardCounter')).toHaveTextContent('Chip');
+
+    // Lock Turn 1 ban, then verify single-click Reset asks for confirmation instead of wiping immediately (Important #8)
+    fireEvent.click(screen.getAllByTestId('assign-slot-0-fanny')[0]);
+    fireEvent.click(screen.getByTestId('commit-turn-btn'));
+    expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/Fanny|FA/);
+
+    const resetBtn = screen.getByRole('button', { name: /Reset draft/i });
+    fireEvent.click(resetBtn);
+    // Still locked after 1 click — requires confirmation click!
+    expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/Fanny|FA/);
+    fireEvent.click(screen.getByRole('button', { name: /Confirm reset draft/i }));
+    expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/ACTIVE/i);
+
     // Switch to Hero Traits tab and verify 6-trait editor renders
     fireEvent.click(screen.getByRole('button', { name: /Hero Traits/i }));
     expect(screen.getByPlaceholderText(/Search heroes to edit traits/i)).toBeInTheDocument();
+  });
+
+  it('surfaces visible error alert banner when MLBBDex sync returns an upstream error (Important #6)', async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/Phase 1/i)).toBeInTheDocument();
+    });
+
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      new Response(
+        JSON.stringify({
+          heroes: SEED_HEROES,
+          syncStatus: {
+            source: 'cache',
+            lastSyncedAt: '2026-12-20T12:00:00Z',
+            heroCount: SEED_HEROES.length,
+            error: 'MLBBDex HTTP 503 upstream unavailable',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    fireEvent.click(screen.getByTitle(/Source:/i));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/MLBBDex HTTP 503/i);
+    });
   });
 });

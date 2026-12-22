@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Crosshair, Plus, Search, Trash2, X } from '@/components/icons';
-import { HeroAvatar } from './HeroAvatar';
-import { Badge } from './ui/badge';
+import { Crosshair, ShieldAlert, SlidersHorizontal, Swords } from '@/components/icons';
 import { Button } from './ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
-import { Input } from './ui/input';
-import { ALL_ROLES, type CounterEdge, type HeroRecord, type HeroRole } from '@shared/types';
-import { cn, matchesHeroQuery, normalizeSearchText } from '@/lib/utils';
-import { LaneIconRow } from './LaneIcon';
+import { MatchupHeroCard } from './counter-matrix/MatchupHeroCard';
+import { SelectedHeroProfile } from './counter-matrix/SelectedHeroProfile';
+import { HeroDirectory } from './counter-matrix/HeroDirectory';
+import { ManageMatchupsDrawer } from './counter-matrix/ManageMatchupsDrawer';
+import { cn } from '@/lib/utils';
+import type { CounterEdge, HeroRecord, HeroRole } from '@shared/types';
 import type { CounterSaveInput } from '../api';
+
+type SourceFilter = 'ALL' | 'coach' | 'api';
 
 export interface HeroCounterManagerProps {
   heroes: HeroRecord[];
@@ -17,49 +18,26 @@ export interface HeroCounterManagerProps {
   onDeleteCounter: (heroSlug: string, counterHeroSlug: string) => Promise<void>;
 }
 
-type RelationMode = 'counteredBy' | 'beats';
+function pickInitialHeroSlug(heroes: HeroRecord[], counters: CounterEdge[]): string {
+  if (heroes.length === 0) return '';
+  if (heroes.some((h) => h.slug === 'khufra')) return 'khufra';
 
-interface EdgeRowProps {
-  edge: CounterEdge;
-  otherSlug: string;
-  heroMap: Record<string, HeroRecord>;
-  nameOf: (slug: string) => string;
-  onSelectHero: (slug: string) => void;
-  onDeleteEdge: (heroSlug: string, counterHeroSlug: string) => void;
-}
+  const counts = new Map<string, number>();
+  for (const edge of counters) {
+    counts.set(edge.heroSlug, (counts.get(edge.heroSlug) ?? 0) + 1);
+    counts.set(edge.counterHeroSlug, (counts.get(edge.counterHeroSlug) ?? 0) + 1);
+  }
 
-function EdgeRow({ edge, otherSlug, heroMap, nameOf, onSelectHero, onDeleteEdge }: EdgeRowProps) {
-  return (
-    <div className="flex items-center gap-2 rounded border border-[#1E2D4A] bg-[#060B16] px-2 py-1.5">
-      <button
-        type="button"
-        onClick={() => onSelectHero(otherSlug)}
-        title={`View ${nameOf(otherSlug)}`}
-        className="group flex min-w-0 cursor-pointer items-center gap-2 text-left"
-      >
-        <HeroAvatar hero={heroMap[otherSlug]} size="sm" />
-        <span className="truncate text-xs font-semibold text-[#F8FAFC] group-hover:text-[#7DD3FC]">
-          {nameOf(otherSlug)}
-        </span>
-      </button>
-      <Badge variant={edge.source === 'coach' ? 'positive' : 'ally'} className="font-mono-num">
-        {edge.score.toFixed(1)}
-      </Badge>
-      {edge.note && (
-        <span className="min-w-0 flex-1 truncate text-[11px] text-[#94A3B8]" title={edge.note}>
-          {edge.note}
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={() => onDeleteEdge(edge.heroSlug, edge.counterHeroSlug)}
-        title="Remove this counter edge"
-        className="ml-auto shrink-0 cursor-pointer rounded p-1 text-[#64748B] transition-colors hover:bg-[#E11D48]/15 hover:text-[#FDA4AF]"
-      >
-        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-    </div>
-  );
+  let bestSlug = heroes[0].slug;
+  let bestCount = -1;
+  for (const hero of heroes) {
+    const c = counts.get(hero.slug) ?? 0;
+    if (c > bestCount) {
+      bestCount = c;
+      bestSlug = hero.slug;
+    }
+  }
+  return bestSlug;
 }
 
 export function HeroCounterManager({
@@ -68,464 +46,278 @@ export function HeroCounterManager({
   onSaveCounter,
   onDeleteCounter,
 }: HeroCounterManagerProps) {
-  const [selectedSlug, setSelectedSlug] = useState('');
+  const [selectedSlug, setSelectedSlug] = useState(() => pickInitialHeroSlug(heroes, counters));
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<HeroRole | 'ALL'>('ALL');
-  const [mode, setMode] = useState<RelationMode>('counteredBy');
-  const [opponentSlug, setOpponentSlug] = useState('');
-  const [score, setScore] = useState('5.0');
-  const [note, setNote] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [listQuery, setListQuery] = useState('');
-  const [listSource, setListSource] = useState<'ALL' | 'coach' | 'api'>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('ALL');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingEdge, setEditingEdge] = useState<CounterEdge | null>(null);
 
   const heroMap = useMemo(() => Object.fromEntries(heroes.map((h) => [h.slug, h])), [heroes]);
-  const selected = useMemo(() => heroes.find((h) => h.slug === selectedSlug) ?? null, [heroes, selectedSlug]);
 
-  const nameOf = (slug: string) => heroMap[slug]?.name ?? slug;
+  // Source filter drives every count on this page (panels, header total, directory badges).
+  // The drawer keeps the full `counters` list since it has its own independent filter.
+  const visibleCounters = useMemo(() => {
+    if (sourceFilter === 'coach') return counters.filter((e) => e.source === 'coach');
+    if (sourceFilter === 'api') return counters.filter((e) => e.source !== 'coach');
+    return counters;
+  }, [counters, sourceFilter]);
+
+  const effectiveSlug = useMemo(() => {
+    if (selectedSlug && heroMap[selectedSlug]) return selectedSlug;
+    return pickInitialHeroSlug(heroes, counters);
+  }, [selectedSlug, heroMap, heroes, counters]);
+
+  const selected = effectiveSlug ? heroMap[effectiveSlug] ?? null : null;
 
   // heroSlug = the hero that gets beaten, counterHeroSlug = the hero that wins the matchup
-  const disadvantageEdges = useMemo(
-    () => (selected ? counters.filter((e) => e.heroSlug === selected.slug) : []),
-    [counters, selected]
-  );
-  const advantageEdges = useMemo(
-    () => (selected ? counters.filter((e) => e.counterHeroSlug === selected.slug) : []),
-    [counters, selected]
-  );
-
-  const pickerHeroes = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return heroes.filter((h) => {
-      if (roleFilter !== 'ALL' && !h.roles.includes(roleFilter)) return false;
-      if (q && !matchesHeroQuery(h, q)) return false;
-      return true;
-    });
-  }, [heroes, query, roleFilter]);
-
-  const opponents = useMemo(
-    () => heroes.filter((h) => h.slug !== selectedSlug),
-    [heroes, selectedSlug]
+  // Sorted strongest first so top threats and strongest counters appear immediately
+  const threats = useMemo(
+    () =>
+      selected
+        ? visibleCounters
+            .filter((e) => e.heroSlug === selected.slug)
+            .sort((a, b) => b.score - a.score)
+        : [],
+    [visibleCounters, selected]
   );
 
-  const filteredList = useMemo(() => {
-    const q = normalizeSearchText(listQuery);
-    return counters.filter((e) => {
-      if (listSource === 'coach' && e.source !== 'coach') return false;
-      if (listSource === 'api' && e.source === 'coach') return false;
-      if (
-        q &&
-        !normalizeSearchText(nameOf(e.heroSlug)).includes(q) &&
-        !normalizeSearchText(nameOf(e.counterHeroSlug)).includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-    // nameOf depends on heroMap which is stable per heroes list
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [counters, listQuery, listSource, heroMap]);
+  const favorableMatchups = useMemo(
+    () =>
+      selected
+        ? visibleCounters
+            .filter((e) => e.counterHeroSlug === selected.slug)
+            .sort((a, b) => b.score - a.score)
+        : [],
+    [visibleCounters, selected]
+  );
 
-  async function handleAdd() {
-    if (!selected || !opponentSlug || isSaving) return;
-    const parsed = Number(score);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 10) return;
-    setIsSaving(true);
-    try {
-      const input: CounterSaveInput =
-        mode === 'counteredBy'
-          ? {
-              heroSlug: selected.slug,
-              counterHeroSlug: opponentSlug,
-              score: parsed,
-              note: note.trim() || undefined,
-            }
-          : {
-              heroSlug: opponentSlug,
-              counterHeroSlug: selected.slug,
-              score: parsed,
-              note: note.trim() || undefined,
-            };
-      await onSaveCounter(input);
-      setNote('');
-    } finally {
-      setIsSaving(false);
-    }
+  function openAddMatchup() {
+    setEditingEdge(null);
+    setDrawerOpen(true);
+  }
+
+  function openEditMatchup(edge: CounterEdge) {
+    setEditingEdge(edge);
+    setDrawerOpen(true);
   }
 
   return (
-    <main className="mx-auto flex max-w-[1600px] flex-col gap-4 p-4">
-      {/* Header */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Crosshair className="h-4 w-4 text-[#F43F5E]" aria-hidden="true" />
-              <CardTitle>Hero Counter Matrix</CardTitle>
-              <Badge variant="enemy" className="font-mono-num">
-                {counters.length} Counter Edges
-              </Badge>
+    <main className="min-h-[calc(100vh-52px)] w-full bg-[#0A1220] text-[#EAF1FA]">
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-5 p-4 sm:gap-6 sm:p-6">
+        {/* SECTION A — COMPACT TOP HEADER */}
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2C405C] bg-[#121E32] px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#36BCEB]/35 bg-[#36BCEB]/10 text-[#36BCEB]">
+              <Crosshair className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
-            <span className="text-xs text-[#94A3B8]">
-              Pick a hero → see who it beats (Advantage) and who beats it (Disadvantage). Edits save to
-              your local store and feed the draft engine.
-            </span>
+            <div>
+              <h1 className="font-display text-base font-semibold leading-tight text-[#EAF1FA]">
+                Hero Counter Matrix
+              </h1>
+              <p className="text-xs text-[#91A4BC]">Competitive Hero Scouting</p>
+            </div>
           </div>
-        </CardHeader>
-      </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
-        {/* Hero picker */}
-        <Card className="h-fit">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Select Hero</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2.5">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#64748B]"
-                aria-hidden="true"
-              />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search heroes..."
-                className="pl-8"
-              />
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              data-testid="recorded-matchups-count"
+              className="font-mono-num rounded-md border border-[#2C405C] bg-[#0A1220] px-2.5 py-1 text-xs font-medium text-[#91A4BC]"
+            >
+              <strong className="text-[#EAF1FA]">{visibleCounters.length}</strong> Recorded Matchups
+            </span>
 
-            <div className="flex flex-wrap gap-1">
-              {(['ALL', ...ALL_ROLES] as const).map((role) => (
+            {/* Source filter — mirrors the Manage Matchups drawer control.
+                aria-labels keep accessible names unique so the directory's "All"
+                role pill and the drawer's "Coach" button stay unambiguous in tests. */}
+            <div
+              role="group"
+              aria-label="Filter matchups by source"
+              className="flex overflow-hidden rounded-md border border-[#2C405C]"
+            >
+              {(
+                [
+                  ['ALL', 'All', 'Show all sources'],
+                  ['coach', 'Coach', 'Coach matchups only'],
+                  ['api', 'API/Seed', 'API/Seed matchups only'],
+                ] as const
+              ).map(([value, label, ariaLabel]) => (
                 <button
-                  key={role}
+                  key={value}
                   type="button"
-                  onClick={() => setRoleFilter(role)}
+                  onClick={() => setSourceFilter(value)}
+                  aria-label={ariaLabel}
+                  aria-pressed={sourceFilter === value}
                   className={cn(
-                    'cursor-pointer rounded border px-2 py-0.5 text-[10px] font-medium',
-                    roleFilter === role
-                      ? 'border-[#38BDF8] bg-[#0284C7]/25 text-[#7DD3FC]'
-                      : 'border-[#1E2D4A] bg-[#060B16] text-[#94A3B8] hover:text-[#F8FAFC]'
+                    'cursor-pointer px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    sourceFilter === value
+                      ? 'bg-[#36BCEB]/20 text-[#36BCEB]'
+                      : 'bg-[#0A1220] text-[#91A4BC] hover:text-[#EAF1FA]'
                   )}
                 >
-                  {role === 'ALL' ? 'All' : role}
+                  {label}
                 </button>
               ))}
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setEditingEdge(null);
+                setDrawerOpen(true);
+              }}
+              className="border-[#36BCEB]/50 bg-[#36BCEB]/10 text-[#36BCEB] hover:bg-[#36BCEB]/20 hover:text-[#EAF1FA]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Manage Matchups</span>
+            </Button>
+          </div>
+        </header>
+
+        {/* SECTION B — THREE-COLUMN HERO MATCHUP BOARD */}
+        <section
+          aria-label="Hero Matchup Board"
+          className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_270px_1fr] lg:gap-5"
+        >
+          {/* LEFT PANEL — THREATS (Unfavorable Matchups) */}
+          <div className="order-2 flex flex-col rounded-xl border border-[#2C405C] border-t-2 border-t-[#ED6879] bg-[#121E32] p-4 lg:order-1">
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#2C405C]/70 pb-2.5">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-[#ED6879]" aria-hidden="true" />
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-[#EAF1FA]">Threats</h2>
+                  <p className="text-[11px] text-[#91A4BC]">Heroes that counter this pick</p>
+                </div>
+              </div>
+              <span className="font-mono-num rounded-md border border-[#ED6879]/35 bg-[#ED6879]/10 px-2 py-0.5 text-xs font-semibold text-[#ED6879]">
+                {threats.length}
+              </span>
             </div>
 
             <div
-              data-testid="hero-picker"
-              className="flex max-h-[520px] flex-col gap-1 overflow-y-auto pr-1"
+              data-testid="disadvantage-panel"
+              className="flex max-h-[480px] flex-1 flex-col gap-2.5 overflow-y-auto pr-1"
             >
-              {pickerHeroes.map((hero) => (
-                <button
-                  key={hero.slug}
-                  type="button"
-                  onClick={() => setSelectedSlug(hero.slug)}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded border px-2 py-1.5 text-left transition-colors',
-                    hero.slug === selectedSlug
-                      ? 'border-[#38BDF8] bg-[#0284C7]/20'
-                      : 'border-[#1E2D4A] bg-[#060B16] hover:border-[#334155]'
-                  )}
-                >
-                  <HeroAvatar hero={hero} size="sm" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold text-[#F8FAFC]">
-                      {hero.name}
-                    </span>
-                    <span className="block truncate text-[10px] text-[#94A3B8]">
-                      <LaneIconRow lanes={hero.lanes} size={11} />
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-[10px] text-[#64748B]">
-                    {counters.filter((e) => e.heroSlug === hero.slug || e.counterHeroSlug === hero.slug).length}
-                  </span>
-                </button>
-              ))}
-              {pickerHeroes.length === 0 && (
-                <p className="py-6 text-center text-xs text-[#64748B]">No heroes match.</p>
+              {threats.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-[#2C405C] bg-[#0A1220]/50 px-4 py-10 text-center">
+                  <p className="text-xs font-medium text-[#EAF1FA]">No threats recorded yet</p>
+                  <p className="mt-1 text-[11px] text-[#91A4BC]">
+                    {selected
+                      ? sourceFilter === 'ALL'
+                        ? `Add heroes that beat ${selected.name} via Manage Matchups.`
+                        : `No ${sourceFilter === 'coach' ? 'Coach' : 'API/Seed'} threats — switch the source filter to see others.`
+                      : 'Select a hero below to inspect threats.'}
+                  </p>
+                </div>
+              ) : (
+                threats.map((edge) => (
+                  <MatchupHeroCard
+                    key={`${edge.heroSlug}::${edge.counterHeroSlug}`}
+                    edge={edge}
+                    opponentHero={heroMap[edge.counterHeroSlug]}
+                    opponentSlug={edge.counterHeroSlug}
+                    variant="threat"
+                    onSelectHero={setSelectedSlug}
+                    onEditEdge={openEditMatchup}
+                    onDeleteEdge={(e) => onDeleteCounter(e.heroSlug, e.counterHeroSlug)}
+                  />
+                ))
               )}
             </div>
-          </CardContent>
-        </Card>
+          </div>
 
-        {/* Workspace */}
-        <div className="flex flex-col gap-4">
-          {!selected ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-[#94A3B8]">
-                Select a hero on the left to inspect its advantages and disadvantages.
-              </CardContent>
-            </Card>
-          ) : (
-            <>
-              {/* Advantage | Selected hero | Disadvantage */}
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_230px_1fr]">
-                {/* Advantage: heroes the selected hero beats */}
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm text-[#6EE7B7]">
-                      Advantage · {selected.name} beats
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent data-testid="advantage-panel" className="flex flex-col gap-1.5">
-                    {advantageEdges.length === 0 && (
-                      <p className="py-4 text-center text-xs text-[#64748B]">
-                        No recorded prey yet — add one below.
-                      </p>
-                    )}
-                    {advantageEdges.map((edge) => (
-                      <EdgeRow
-                        key={`${edge.heroSlug}::${edge.counterHeroSlug}`}
-                        edge={edge}
-                        otherSlug={edge.heroSlug}
-                        heroMap={heroMap}
-                        nameOf={nameOf}
-                        onSelectHero={setSelectedSlug}
-                        onDeleteEdge={onDeleteCounter}
-                      />
-                    ))}
-                  </CardContent>
-                </Card>
+          {/* CENTER PANEL — SELECTED HERO PROFILE (Focal Point; stays at top on mobile) */}
+          <div className="order-1 flex flex-col lg:order-2">
+            <SelectedHeroProfile
+              hero={selected}
+              threatsCount={threats.length}
+              favorableCount={favorableMatchups.length}
+              onAddMatchup={openAddMatchup}
+            />
+          </div>
 
-                {/* Selected hero */}
-                <Card className="flex flex-col items-center justify-center bg-[#0E1628]">
-                  <CardContent className="flex flex-col items-center gap-2 py-5 text-center">
-                    <HeroAvatar hero={selected} size="lg" />
-                    <h4 className="font-display text-sm font-bold text-[#F8FAFC]">{selected.name}</h4>
-                    <span className="text-[11px] text-[#94A3B8]">{selected.roles.join(' / ')}</span>
-                    <LaneIconRow lanes={selected.lanes} size={13} />
-                    {selected.winRate !== undefined && (
-                      <Badge variant="positive" className="font-mono-num">
-                        {selected.winRate.toFixed(1)}% WR
-                      </Badge>
-                    )}
-                    <span className="mt-1 text-[10px] text-[#64748B]">
-                      Click a hero in any panel to navigate
-                    </span>
-                  </CardContent>
-                </Card>
-
-                {/* Disadvantage: heroes that beat the selected hero */}
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm text-[#FDA4AF]">
-                      Disadvantage · beats {selected.name}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent data-testid="disadvantage-panel" className="flex flex-col gap-1.5">
-                    {disadvantageEdges.length === 0 && (
-                      <p className="py-4 text-center text-xs text-[#64748B]">
-                        Nothing recorded — {selected.name} is open field.
-                      </p>
-                    )}
-                    {disadvantageEdges.map((edge) => (
-                      <EdgeRow
-                        key={`${edge.heroSlug}::${edge.counterHeroSlug}`}
-                        edge={edge}
-                        otherSlug={edge.counterHeroSlug}
-                        heroMap={heroMap}
-                        nameOf={nameOf}
-                        onSelectHero={setSelectedSlug}
-                        onDeleteEdge={onDeleteCounter}
-                      />
-                    ))}
-                  </CardContent>
-                </Card>
-              </div>
-
-              {/* Add counter form */}
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Add Counter</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-wrap items-end gap-3">
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Relation
-                    </span>
-                    <div className="flex overflow-hidden rounded border border-[#1E2D4A]">
-                      <button
-                        type="button"
-                        onClick={() => setMode('counteredBy')}
-                        className={cn(
-                          'cursor-pointer px-2.5 py-1.5 text-[11px] font-medium',
-                          mode === 'counteredBy'
-                            ? 'bg-[#E11D48]/25 text-[#FDA4AF]'
-                            : 'bg-[#060B16] text-[#94A3B8] hover:text-[#F8FAFC]'
-                        )}
-                      >
-                        {selected.name} is countered by
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMode('beats')}
-                        className={cn(
-                          'cursor-pointer px-2.5 py-1.5 text-[11px] font-medium',
-                          mode === 'beats'
-                            ? 'bg-[#10B981]/25 text-[#6EE7B7]'
-                            : 'bg-[#060B16] text-[#94A3B8] hover:text-[#F8FAFC]'
-                        )}
-                      >
-                        {selected.name} beats
-                      </button>
-                    </div>
-                  </div>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Opponent
-                    </span>
-                    <select
-                      value={opponentSlug}
-                      onChange={(e) => setOpponentSlug(e.target.value)}
-                      className="h-9 min-w-[170px] cursor-pointer rounded-md border border-[#1E2D4A] bg-[#060B16] px-2 text-xs text-[#F8FAFC]"
-                    >
-                      <option value="">Choose hero...</option>
-                      {opponents.map((h) => (
-                        <option key={h.slug} value={h.slug}>
-                          {h.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Score (0.1–10)
-                    </span>
-                    <Input
-                      type="number"
-                      min={0.1}
-                      max={10}
-                      step={0.1}
-                      value={score}
-                      onChange={(e) => setScore(e.target.value)}
-                      className="w-24"
-                    />
-                  </label>
-
-                  <label className="flex min-w-[200px] flex-1 flex-col gap-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Note (optional)
-                    </span>
-                    <Input
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder="e.g. Bouncing Ball interrupts cables"
-                    />
-                  </label>
-
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onClick={handleAdd}
-                    disabled={isSaving || !opponentSlug}
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{isSaving ? 'Saving...' : 'Add Counter'}</span>
-                  </Button>
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {/* Full list with filters */}
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <CardTitle className="text-sm">Counter List with Filters</CardTitle>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative">
-                    <Search
-                      className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#64748B]"
-                      aria-hidden="true"
-                    />
-                    <Input
-                      value={listQuery}
-                      onChange={(e) => setListQuery(e.target.value)}
-                      placeholder="Filter by hero name..."
-                      className="h-8 pl-8 text-xs"
-                    />
-                  </div>
-                  <div className="flex overflow-hidden rounded border border-[#1E2D4A]">
-                    {(
-                      [
-                        ['ALL', 'All'],
-                        ['coach', 'Coach'],
-                        ['api', 'API/Seed'],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => setListSource(value)}
-                        className={cn(
-                          'cursor-pointer px-2 py-1 text-[11px] font-medium',
-                          listSource === value
-                            ? 'bg-[#162038] text-[#F8FAFC]'
-                            : 'bg-[#060B16] text-[#94A3B8] hover:text-[#F8FAFC]'
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+          {/* RIGHT PANEL — FAVORABLE MATCHUPS */}
+          <div className="order-3 flex flex-col rounded-xl border border-[#2C405C] border-t-2 border-t-[#39C48B] bg-[#121E32] p-4">
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#2C405C]/70 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Swords className="h-4 w-4 text-[#39C48B]" aria-hidden="true" />
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-[#EAF1FA]">
+                    Favorable Matchups
+                  </h2>
+                  <p className="text-[11px] text-[#91A4BC]">Heroes this pick can counter</p>
                 </div>
               </div>
-            </CardHeader>
-            <CardContent
-              data-testid="counter-list"
-              className="flex max-h-[420px] flex-col gap-1.5 overflow-y-auto pr-1"
+              <span className="font-mono-num rounded-md border border-[#39C48B]/35 bg-[#39C48B]/10 px-2 py-0.5 text-xs font-semibold text-[#39C48B]">
+                {favorableMatchups.length}
+              </span>
+            </div>
+
+            <div
+              data-testid="advantage-panel"
+              className="flex max-h-[480px] flex-1 flex-col gap-2.5 overflow-y-auto pr-1"
             >
-              {filteredList.map((edge) => (
-                <div
-                  key={`${edge.heroSlug}::${edge.counterHeroSlug}`}
-                  className="flex items-center gap-2 rounded border border-[#1E2D4A] bg-[#060B16] px-2.5 py-1.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSlug(edge.heroSlug)}
-                    className="cursor-pointer text-xs font-semibold text-[#F8FAFC] hover:text-[#7DD3FC]"
-                  >
-                    {nameOf(edge.heroSlug)}
-                  </button>
-                  <span className="text-[11px] text-[#F43F5E]">countered by</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSlug(edge.counterHeroSlug)}
-                    className="cursor-pointer text-xs font-semibold text-[#F8FAFC] hover:text-[#7DD3FC]"
-                  >
-                    {nameOf(edge.counterHeroSlug)}
-                  </button>
-                  <Badge variant={edge.source === 'coach' ? 'positive' : 'ally'} className="font-mono-num">
-                    {edge.score.toFixed(1)}
-                  </Badge>
-                  {edge.note && (
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-[#94A3B8]" title={edge.note}>
-                      {edge.note}
-                    </span>
-                  )}
-                  <Badge variant="outline" className="ml-auto">
-                    {edge.source === 'coach' ? 'COACH' : 'API'}
-                  </Badge>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCounter(edge.heroSlug, edge.counterHeroSlug)}
-                    title="Remove this counter edge"
-                    className="shrink-0 cursor-pointer rounded p-1 text-[#64748B] transition-colors hover:bg-[#E11D48]/15 hover:text-[#FDA4AF]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+              {favorableMatchups.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-[#2C405C] bg-[#0A1220]/50 px-4 py-10 text-center">
+                  <p className="text-xs font-medium text-[#EAF1FA]">
+                    No favorable matchups recorded yet
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#91A4BC]">
+                    {selected
+                      ? sourceFilter === 'ALL'
+                        ? `Record heroes that ${selected.name} counters via Manage Matchups.`
+                        : `No ${sourceFilter === 'coach' ? 'Coach' : 'API/Seed'} favorable matchups — switch the source filter to see others.`
+                      : 'Select a hero below to inspect favorable matchups.'}
+                  </p>
                 </div>
-              ))}
-              {filteredList.length === 0 && (
-                <p className="py-6 text-center text-xs text-[#64748B]">No counter edges match.</p>
+              ) : (
+                favorableMatchups.map((edge) => (
+                  <MatchupHeroCard
+                    key={`${edge.heroSlug}::${edge.counterHeroSlug}`}
+                    edge={edge}
+                    opponentHero={heroMap[edge.heroSlug]}
+                    opponentSlug={edge.heroSlug}
+                    variant="favorable"
+                    onSelectHero={setSelectedSlug}
+                    onEditEdge={openEditMatchup}
+                    onDeleteEdge={(e) => onDeleteCounter(e.heroSlug, e.counterHeroSlug)}
+                  />
+                ))
               )}
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION C — FULL-WIDTH HERO DIRECTORY */}
+        <HeroDirectory
+          heroes={heroes}
+          counters={visibleCounters}
+          selectedSlug={effectiveSlug}
+          query={query}
+          roleFilter={roleFilter}
+          onQueryChange={setQuery}
+          onRoleFilterChange={setRoleFilter}
+          onSelectHero={setSelectedSlug}
+        />
       </div>
+
+      {/* DEDICATED MATCHUP MANAGEMENT SLIDE-OUT DRAWER */}
+      <ManageMatchupsDrawer
+        open={drawerOpen}
+        onClose={() => {
+          setDrawerOpen(false);
+          setEditingEdge(null);
+        }}
+        heroes={heroes}
+        counters={counters}
+        defaultBaseSlug={effectiveSlug}
+        editingEdge={editingEdge}
+        onClearEditingEdge={() => setEditingEdge(null)}
+        onSelectHero={setSelectedSlug}
+        onSaveCounter={onSaveCounter}
+        onDeleteCounter={onDeleteCounter}
+      />
     </main>
   );
 }

@@ -100,13 +100,87 @@ describe('ExpandingTacticalSection dual-slot scoped drag-and-drop (Review Focus 
     // Fill Slot 2 via accessible quick-assign button on next suggestion & commit both picks
     const assignSlot2Btns = screen.getAllByTestId(/^assign-slot-1-/);
     fireEvent.click(assignSlot2Btns[0]);
-    const lockBtn = screen.getByTestId('commit-turn-btn');
-    expect(lockBtn).not.toBeDisabled();
-    fireEvent.click(lockBtn);
 
-    // Advances to Left Double Pick (Our Team Picks #2 & #3)!
+    // Pressing Enter while focused on a button (like Clear or Swap) must NOT auto-commit the turn (Critical #1)!
+    const swapBtn = screen.getByRole('button', { name: /Swap Pick Slot 1 and Pick Slot 2/i });
+    swapBtn.focus();
+    fireEvent.keyDown(swapBtn, { key: 'Enter', bubbles: true });
+    // Still on Enemy Double Pick because Enter on a button was NOT hijacked to commit!
+    expect(screen.getByTestId('expanding-turn-banner')).toHaveTextContent(/Enemy/i);
+
+    // Double-pick renders 2 PICK buttons, one directly below each frame
+    const pickBtn0 = screen.getByTestId('commit-slot-btn-0');
+    const pickBtn1 = screen.getByTestId('commit-slot-btn-1');
+    expect(pickBtn0).toHaveTextContent(/^PICK$/i);
+    expect(pickBtn1).toHaveTextContent(/^PICK$/i);
+    expect(pickBtn0).not.toBeDisabled();
+    expect(pickBtn1).not.toBeDisabled();
+
+    // Clicking Slot 1's PICK locks Slot 1 without advancing until Slot 2 is also picked
+    fireEvent.click(pickBtn0);
+    expect(screen.getByTestId('expanding-turn-banner')).toHaveTextContent(/Enemy/i);
+    expect(pickBtn0).toBeDisabled();
+
+    // Clicking Slot 2's PICK commits both picks and advances to Left Double Pick (Our Team Picks #2 & #3)!
+    fireEvent.click(pickBtn1);
     expect(screen.getByTestId('expanding-turn-banner')).toHaveTextContent(/Our/i);
     expect(screen.getByTestId('expanding-drop-slot-0')).toBeInTheDocument();
     expect(screen.getByTestId('expanding-drop-slot-1')).toBeInTheDocument();
+  });
+
+  it('aligns active slot frame vertically centered on left during Our Ban and single-pick, and swaps columns to right on Enemy turns', () => {
+    render(<Harness startAtDoublePick={false} />);
+
+    // Turn 1: Our Ban (1 slot, left side, BAN button right below frame)
+    const workspaceLayout = screen.getByTestId('expanding-workspace-layout');
+    expect(workspaceLayout).toHaveAttribute('data-active-side', 'left');
+    expect(workspaceLayout.className).toContain('lg:flex-row');
+    expect(workspaceLayout.className).not.toContain('lg:flex-row-reverse');
+
+    const slotsContainer = screen.getByTestId('active-slots-container');
+    expect(slotsContainer).toHaveAttribute('data-slot-layout', 'single-centered');
+    expect(slotsContainer.className).toContain('justify-center');
+    expect(screen.getByTestId('expanding-drop-slot-0')).toBeInTheDocument();
+    expect(screen.queryByTestId('expanding-drop-slot-1')).not.toBeInTheDocument();
+
+    const banBtn = screen.getByTestId('commit-turn-btn');
+    expect(banBtn).toHaveTextContent(/^BAN$/i);
+    expect(banBtn).toBeDisabled();
+
+    // Commit Our Ban #1 -> advances to Enemy Ban #1 (1 slot, right side)
+    const assignBtns = screen.getAllByTestId(/^assign-slot-0-/);
+    fireEvent.click(assignBtns[0]);
+    expect(banBtn).not.toBeDisabled();
+    fireEvent.click(banBtn);
+
+    expect(workspaceLayout).toHaveAttribute('data-active-side', 'right');
+    expect(workspaceLayout.className).toContain('lg:flex-row-reverse');
+    expect(slotsContainer).toHaveAttribute('data-slot-layout', 'single-centered');
+    expect(slotsContainer.className).toContain('justify-center');
+  });
+
+  it('stacks two hero slots on double-pick, places scouting & inspector details in the hero container header, and makes buckets scrollable beyond 3 heroes', () => {
+    render(<Harness startAtDoublePick />);
+
+    // Enemy Double Pick -> active slot column on right with 2 stacked slots
+    const workspaceLayout = screen.getByTestId('expanding-workspace-layout');
+    expect(workspaceLayout).toHaveAttribute('data-active-side', 'right');
+    expect(workspaceLayout.className).toContain('lg:flex-row-reverse');
+
+    const slotsContainer = screen.getByTestId('active-slots-container');
+    expect(slotsContainer).toHaveAttribute('data-slot-layout', 'double');
+    expect(screen.getByTestId('expanding-drop-slot-0')).toBeInTheDocument();
+    expect(screen.getByTestId('expanding-drop-slot-1')).toBeInTheDocument();
+
+    // Header of the hero/buckets container includes scouting reminders & inspected hero details
+    const header = screen.getByTestId('expanding-turn-banner');
+    expect(header).toHaveTextContent(/Pre-Match Scouting Reminders/i);
+    expect(header).toHaveTextContent(/Stage Next Slot/i);
+
+    // Buckets are scrollable and render more than 3 candidates (not locked to 3)
+    const hardCounterScroll = screen.getByTestId('bucket-scroll-hardCounter');
+    expect(hardCounterScroll.className).toContain('overflow-y-auto');
+    const hardCounterCards = screen.getAllByTestId(/^suggested-hero-hardCounter-/);
+    expect(hardCounterCards.length).toBeGreaterThan(3);
   });
 });
