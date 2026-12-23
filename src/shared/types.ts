@@ -56,6 +56,9 @@ export const DRAFT_PHASE_LABELS: Record<DraftPhaseId, string> = {
 
 export type DraftActionType = 'ban' | 'pick';
 
+/** Tie-breaker when Pre-Scouted team data and Global Default (Meta) heroes both compete. */
+export type DataPriorityMode = 'meta-first' | 'scouted-first';
+
 export interface HeroRecord {
   slug: string;
   id?: number | string;

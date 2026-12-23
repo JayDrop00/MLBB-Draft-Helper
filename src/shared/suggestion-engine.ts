@@ -5,6 +5,8 @@ import {
   type CompCoverage,
   type CompTrait,
   type CounterEdge,
+  type DataPriorityMode,
+  type DraftPhaseId,
   type DraftState,
   type HeroRecord,
   type Lane,
@@ -20,6 +22,7 @@ export interface ComputeTurnIntelligenceParams {
   counters: CounterEdge[];
   ourProfile?: TeamScoutingProfile;
   enemyProfile?: TeamScoutingProfile;
+  dataPriority?: DataPriorityMode;
   limit?: number;
 }
 
@@ -42,10 +45,20 @@ export function pickBestCounterEdge(
 
 /**
  * Strict priority tiers for live-draft suggestions:
- * 0 = Meta tag > 1 = pre-match scouted (comfort / priority ban) > 2 = counter-advantage > 3 = base.
+ * - 'meta-first' (default): 0 = Meta tag > 1 = pre-match scouted > 2 = counter-advantage > 3 = base.
+ * - 'scouted-first':        0 = pre-match scouted > 1 = Meta tag > 2 = counter-advantage > 3 = base.
  * Score only breaks ties inside the same tier.
  */
-export function candidatePriorityTier(candidate: SuggestedHeroCandidate): number {
+export function candidatePriorityTier(
+  candidate: SuggestedHeroCandidate,
+  priorityMode: DataPriorityMode = 'meta-first'
+): number {
+  if (priorityMode === 'scouted-first') {
+    if (candidate.isComfort || candidate.isPriorityBan) return 0;
+    if (candidate.isMeta) return 1;
+    if (candidate.hasCounterEdge) return 2;
+    return 3;
+  }
   if (candidate.isMeta) return 0;
   if (candidate.isComfort || candidate.isPriorityBan) return 1;
   if (candidate.hasCounterEdge) return 2;
@@ -54,9 +67,11 @@ export function candidatePriorityTier(candidate: SuggestedHeroCandidate): number
 
 export function compareSuggestedCandidates(
   a: SuggestedHeroCandidate,
-  b: SuggestedHeroCandidate
+  b: SuggestedHeroCandidate,
+  priorityMode: DataPriorityMode = 'meta-first'
 ): number {
-  const tierDiff = candidatePriorityTier(a) - candidatePriorityTier(b);
+  const tierDiff =
+    candidatePriorityTier(a, priorityMode) - candidatePriorityTier(b, priorityMode);
   if (tierDiff !== 0) return tierDiff;
   return b.score - a.score;
 }
@@ -80,6 +95,7 @@ export function computeTurnIntelligence({
   counters,
   ourProfile,
   enemyProfile,
+  dataPriority = 'meta-first',
   limit = 15,
 }: ComputeTurnIntelligenceParams): TurnIntelligence {
   const heroMap = new Map<string, HeroRecord>(heroes.map((h) => [h.slug, h]));
@@ -182,19 +198,20 @@ export function computeTurnIntelligence({
           activeComfortMap,
           opposingComfortMap,
           heroMap,
+          dataPriority,
           limit,
         })
       : buildBanBuckets({
           isOurTurn,
+          activePhase: activeWindow.phase,
           availableHeroes,
           activePicks,
-          opposingPicks,
           opposingTeamComp,
           allCounters,
           ourProfile,
           enemyProfile,
           opposingComfortMap,
-          heroMap,
+          dataPriority,
           limit,
         });
 
@@ -230,6 +247,7 @@ function buildPickBuckets({
   activeComfortMap,
   opposingComfortMap,
   heroMap,
+  dataPriority,
   limit,
 }: {
   availableHeroes: HeroRecord[];
@@ -239,6 +257,7 @@ function buildPickBuckets({
   activeComfortMap: Map<string, { lanes: Lane[]; isFlex?: boolean; playerOrNote?: string }>;
   opposingComfortMap: Map<string, { lanes: Lane[]; isFlex?: boolean; playerOrNote?: string }>;
   heroMap: Map<string, HeroRecord>;
+  dataPriority: DataPriorityMode;
   limit: number;
 }): SuggestionBucket[] {
   const openLaneSet = new Set(activeTeamComp.openLanes);
@@ -318,7 +337,7 @@ function buildPickBuckets({
         hasCounterEdge,
       };
     })
-    .sort(compareSuggestedCandidates)
+    .sort((a, b) => compareSuggestedCandidates(a, b, dataPriority))
     .slice(0, limit);
 
   // 2. FLEX PICK BUCKET
@@ -372,7 +391,7 @@ function buildPickBuckets({
       };
     })
     .filter((c) => c.score > -100)
-    .sort(compareSuggestedCandidates)
+    .sort((a, b) => compareSuggestedCandidates(a, b, dataPriority))
     .slice(0, limit);
 
   // 3. BALANCE TEAM COMPOSITION BUCKET
@@ -445,7 +464,7 @@ function buildPickBuckets({
         hasCounterEdge,
       };
     })
-    .sort(compareSuggestedCandidates)
+    .sort((a, b) => compareSuggestedCandidates(a, b, dataPriority))
     .slice(0, limit);
 
   return [
@@ -481,28 +500,30 @@ function buildPickBuckets({
 
 function buildBanBuckets({
   isOurTurn,
+  activePhase,
   availableHeroes,
   activePicks,
-  opposingPicks,
   opposingTeamComp,
   allCounters,
   ourProfile,
   enemyProfile,
   opposingComfortMap,
+  dataPriority,
   limit,
 }: {
   isOurTurn: boolean;
+  activePhase: DraftPhaseId;
   availableHeroes: HeroRecord[];
   activePicks: HeroRecord[];
-  opposingPicks: HeroRecord[];
   opposingTeamComp: CompCoverage;
   allCounters: CounterEdge[];
   ourProfile?: TeamScoutingProfile;
   enemyProfile?: TeamScoutingProfile;
   opposingComfortMap: Map<string, { lanes: Lane[]; isFlex?: boolean; playerOrNote?: string }>;
-  heroMap: Map<string, HeroRecord>;
+  dataPriority: DataPriorityMode;
   limit: number;
 }): SuggestionBucket[] {
+  const banLimit = Math.min(limit, 6);
   // When Our Team bans, we target enemyProfile.priorityBans & enemy comforts & counters to our picks.
   // When Enemy bans, we predict enemy targeting our priorityBans/comforts & counters to enemy picks.
   const targetBanSet = new Set(
@@ -510,179 +531,221 @@ function buildBanBuckets({
   );
   const opposingOpenLanes = new Set(opposingTeamComp.openLanes);
 
-  // 1. TARGET & COUNTER THREAT BANS
-  const targetCounterBans: SuggestedHeroCandidate[] = availableHeroes
+  if (activePhase === 'phase1-ban') {
+    // PHASE 1 BAN — 2 tight buckets (max 6 each, 1 crisp tag per hero):
+    // 1. Target / Respect Bans (scouted priority bans + signature comforts only)
+    const targetRespectBans: SuggestedHeroCandidate[] = availableHeroes
+      .filter((hero) => targetBanSet.has(hero.slug) || opposingComfortMap.has(hero.slug))
+      .map((hero) => {
+        const isPriority = targetBanSet.has(hero.slug);
+        const oppComfort = opposingComfortMap.get(hero.slug);
+        const score =
+          (isPriority ? 100 : 0) +
+          (oppComfort?.isFlex ? 30 : oppComfort ? 20 : 0) +
+          (hero.isMeta ? 12 : 0) +
+          (hero.banRate ?? 0) * 0.25 +
+          ((hero.winRate ?? 50) - 49);
+
+        const reason = isPriority
+          ? 'Target Ban'
+          : oppComfort?.playerOrNote
+            ? `Comfort: ${oppComfort.playerOrNote}`
+            : oppComfort?.isFlex
+              ? 'Flex Comfort'
+              : 'Comfort Threat';
+
+        return {
+          hero,
+          score,
+          reasons: [reason],
+          isPriorityBan: isPriority,
+          isComfort: Boolean(oppComfort),
+          isMeta: Boolean(hero.isMeta),
+        };
+      })
+      .sort((a, b) => {
+        if (a.isPriorityBan !== b.isPriorityBan) return a.isPriorityBan ? -1 : 1;
+        return b.score - a.score;
+      })
+      .slice(0, banLimit);
+
+    const usedSlugs = new Set(targetRespectBans.map((c) => c.hero.slug));
+
+    // 2. Meta OP Bans (coach-tagged Meta + top ban-rate threats, deduplicated from Bucket 1)
+    const metaOpBans: SuggestedHeroCandidate[] = availableHeroes
+      .filter((hero) => !usedSlugs.has(hero.slug))
+      .map((hero) => {
+        const score = (hero.banRate ?? 0) * 1.5 + ((hero.winRate ?? 50) - 49) * 2;
+        const reason = hero.isMeta
+          ? hero.banRate
+            ? `Meta • ${Math.round(hero.banRate)}% Ban`
+            : 'Meta Priority'
+          : (hero.banRate ?? 0) > 0
+            ? `${Math.round(hero.banRate!)}% Ban Rate`
+            : `${(hero.winRate ?? 50).toFixed(1)}% WR`;
+
+        return {
+          hero,
+          score,
+          reasons: [reason],
+          isMeta: Boolean(hero.isMeta),
+        };
+      })
+      .sort((a, b) => {
+        if (a.isMeta !== b.isMeta) return a.isMeta ? -1 : 1;
+        return b.score - a.score;
+      })
+      .slice(0, banLimit);
+
+    return [
+      {
+        id: 'hardCounter',
+        title: isOurTurn ? '1. Target / Respect Bans' : '1. Expected Target Bans',
+        subtitle: isOurTurn
+          ? 'Scouted priority bans & enemy signature comforts'
+          : 'Our priority bans & signature comforts enemy may target',
+        candidates: targetRespectBans,
+      },
+      {
+        id: 'balanceComp',
+        title: '2. Meta OP Bans',
+        subtitle: isOurTurn
+          ? 'Coach-tagged Meta & high ban-rate power picks'
+          : 'Top Meta power picks enemy may remove',
+        candidates: metaOpBans,
+      },
+    ];
+  }
+
+  // PHASE 2 BAN — 2 tight buckets (max 6 each, 1 crisp tag per hero):
+  // 1. Counter Threats (protects active team's locked picks from hard counters)
+  const counterThreatBans: SuggestedHeroCandidate[] = availableHeroes
     .map((hero) => {
-      let score = 0;
-      const reasons: string[] = [];
-      const isPriority = targetBanSet.has(hero.slug);
-      const oppComfort = opposingComfortMap.get(hero.slug);
-      let hasCounterEdge = false;
+      let bestEdge: CounterEdge | undefined;
+      let bestTarget: HeroRecord | undefined;
+      let totalCounterScore = 0;
 
-      if (hero.isMeta) {
-        reasons.unshift('Meta Ban');
-      }
-
-      if (isPriority) {
-        score += 35;
-        reasons.push('Scouted Target Ban');
-      }
-
-      if (oppComfort) {
-        score += 14;
-        reasons.push(
-          oppComfort.playerOrNote ? `Signature: ${oppComfort.playerOrNote}` : 'Scouted Comfort Threat'
-        );
-      }
-
-      // Protect active team's already-locked picks from hard counters (vital in Phase 2 Banning!)
       for (const myPick of activePicks) {
         const edge = pickBestCounterEdge(allCounters, myPick.slug, hero.slug);
         if (edge) {
-          hasCounterEdge = true;
-          score += edge.score * (edge.source === 'coach' ? 6 : 4.5);
-          reasons.push(
-            edge.source === 'coach'
-              ? `Coach: counters ${myPick.name}`
-              : `Counters ${myPick.name} (+${edge.score.toFixed(1)}%)`
-          );
+          totalCounterScore += edge.score * (edge.source === 'coach' ? 6 : 4.5);
+          if (!bestEdge || compareCounterEdges(edge, bestEdge) < 0) {
+            bestEdge = edge;
+            bestTarget = myPick;
+          }
         }
       }
 
-      score += (hero.banRate ?? 0) * 0.25 + ((hero.winRate ?? 50) - 49) * 1.2;
-      if (reasons.length === 0) {
-        reasons.push(`Meta Threat (${(hero.banRate ?? 0).toFixed(0)}% Ban)`);
+      const isPriority = targetBanSet.has(hero.slug);
+      const oppComfort = opposingComfortMap.get(hero.slug);
+      const viableLanes = getHeroViableLanes(hero, opposingComfortMap);
+      const fitsOpenLane =
+        opposingOpenLanes.size === 0 || viableLanes.some((l) => opposingOpenLanes.has(l));
+
+      if (!bestEdge && !(isPriority && fitsOpenLane)) {
+        return null;
       }
+
+      const score =
+        totalCounterScore +
+        (bestEdge ? 50 : 0) +
+        (fitsOpenLane ? 12 : 0) +
+        (isPriority ? 18 : 0) +
+        (oppComfort ? 10 : 0) +
+        (hero.isMeta ? 8 : 0) +
+        (hero.banRate ?? 0) * 0.15;
+
+      const reason =
+        bestEdge && bestTarget
+          ? bestEdge.source === 'coach'
+            ? `Coach: counters ${bestTarget.name}`
+            : `Counters ${bestTarget.name} (+${bestEdge.score.toFixed(1)}%)`
+          : 'Target Ban';
 
       return {
         hero,
         score,
-        reasons: uniqueStrings(reasons).slice(0, 3),
+        reasons: [reason],
         isPriorityBan: isPriority,
         isComfort: Boolean(oppComfort),
         isMeta: Boolean(hero.isMeta),
-        hasCounterEdge,
+        hasCounterEdge: Boolean(bestEdge),
       };
     })
-    .sort(compareSuggestedCandidates)
-    .slice(0, limit);
+    .filter((c): c is NonNullable<typeof c> => c !== null)
+    .sort((a, b) => {
+      if (Boolean(a.hasCounterEdge) !== Boolean(b.hasCounterEdge)) {
+        return a.hasCounterEdge ? -1 : 1;
+      }
+      return b.score - a.score;
+    })
+    .slice(0, banLimit);
 
-  // 2. FLEX THREAT BANS
-  const flexBans: SuggestedHeroCandidate[] = availableHeroes
+  const usedInCounter = new Set(counterThreatBans.map((c) => c.hero.slug));
+
+  // 2. Open-Lane Pinch (chokes opponent's remaining open lanes, deduplicated from Bucket 1)
+  const openLanePool = availableHeroes.filter((hero) => {
+    if (usedInCounter.has(hero.slug)) return false;
+    if (opposingOpenLanes.size === 0) return true;
+    const viableLanes = getHeroViableLanes(hero, opposingComfortMap);
+    return viableLanes.some((l) => opposingOpenLanes.has(l));
+  });
+
+  const openLanePinchBans: SuggestedHeroCandidate[] = openLanePool
     .map((hero) => {
+      const isPriority = targetBanSet.has(hero.slug);
       const oppComfort = opposingComfortMap.get(hero.slug);
       const viableLanes = getHeroViableLanes(hero, opposingComfortMap);
-      if (viableLanes.length < 2 && !oppComfort?.isFlex) {
-        return { hero, score: -999, reasons: [], isMeta: Boolean(hero.isMeta) };
-      }
-
       const openOppLanes = viableLanes.filter((l) => opposingOpenLanes.has(l));
-      let score = viableLanes.length * 5 + openOppLanes.length * 6 + (hero.banRate ?? 0) * 0.35;
-      const reasons: string[] = [];
-      const hasCounterEdge = heroHasCounterEdgeTo(
-        allCounters,
-        activePicks.map((p) => p.slug),
-        hero.slug
-      );
+      const matchedLane = openOppLanes[0] ?? viableLanes[0] ?? 'Flex';
+      const deniedMissing = hero.traits.filter((t) => opposingTeamComp.traitCounts[t] === 0);
 
-      if (hero.isMeta) {
-        reasons.unshift('Meta Ban');
-      }
+      const score =
+        (isPriority ? 25 : 0) +
+        (oppComfort ? 20 : 0) +
+        deniedMissing.length * 6 +
+        (hero.banRate ?? 0) * 0.4 +
+        ((hero.winRate ?? 50) - 49) * 1.5;
 
-      if (oppComfort?.isFlex) {
-        score += 22;
-        reasons.push(oppComfort.playerOrNote ? `Enemy Flex: ${oppComfort.playerOrNote}` : 'Scouted Enemy Flex');
-      }
-      reasons.push(`Flex: ${viableLanes.join(' / ')}`);
+      const reason = isPriority
+        ? `${matchedLane} • Target Ban`
+        : oppComfort
+          ? `${matchedLane} • Comfort`
+          : hero.isMeta
+            ? `Meta ${matchedLane}`
+            : deniedMissing.length > 0
+              ? `${matchedLane} • Denies ${COMP_TRAIT_LABELS[deniedMissing[0]]}`
+              : `Open ${matchedLane}`;
 
       return {
         hero,
         score,
-        reasons: uniqueStrings(reasons).slice(0, 3),
+        reasons: [reason],
+        isPriorityBan: isPriority,
         isComfort: Boolean(oppComfort),
         isMeta: Boolean(hero.isMeta),
-        hasCounterEdge,
       };
     })
-    .filter((c) => c.score > -100)
-    .sort(compareSuggestedCandidates)
-    .slice(0, limit);
-
-  // 3. COMP COMPLETION DENIAL BANS
-  const compDenialBans: SuggestedHeroCandidate[] = availableHeroes
-    .map((hero) => {
-      let score = 0;
-      const reasons: string[] = [];
-      const oppComfort = opposingComfortMap.get(hero.slug);
-      const viableLanes = getHeroViableLanes(hero, opposingComfortMap);
-      const openOppLanes = viableLanes.filter((l) => opposingOpenLanes.has(l));
-      const hasCounterEdge = heroHasCounterEdgeTo(
-        allCounters,
-        activePicks.map((p) => p.slug),
-        hero.slug
-      );
-
-      if (hero.isMeta) {
-        reasons.unshift('Meta Ban');
-      }
-
-      if (opposingPicks.length > 0) {
-        const deniedMissing = hero.traits.filter((t) => opposingTeamComp.traitCounts[t] === 0);
-        if (deniedMissing.length > 0) {
-          score += deniedMissing.length * 9;
-          reasons.push(`Denies: ${deniedMissing.map((t) => COMP_TRAIT_LABELS[t]).slice(0, 2).join(' + ')}`);
-        }
-        if (openOppLanes.length > 0) {
-          score += 12;
-          reasons.push(`Pinches Open ${openOppLanes[0]}`);
-        } else {
-          score -= 12;
-        }
-      } else {
-        score += (hero.banRate ?? 0) * 0.4 + ((hero.winRate ?? 50) - 49) * 2.5;
-        reasons.push(`S-Tier Opener (${(hero.winRate ?? 50).toFixed(1)}% WR)`);
-      }
-
-      if (oppComfort) {
-        score += 10;
-        reasons.push('Comfort Denial');
-      }
-
-      return {
-        hero,
-        score,
-        reasons: uniqueStrings(reasons).slice(0, 3),
-        isComfort: Boolean(oppComfort),
-        isMeta: Boolean(hero.isMeta),
-        hasCounterEdge,
-      };
-    })
-    .sort(compareSuggestedCandidates)
-    .slice(0, limit);
+    .sort((a, b) => compareSuggestedCandidates(a, b, dataPriority))
+    .slice(0, banLimit);
 
   return [
     {
       id: 'hardCounter',
-      title: '1. Target & Counter Bans',
+      title: isOurTurn ? '1. Counter Threats' : '1. Expected Counter Bans',
       subtitle: isOurTurn
-        ? 'Scouted priority target bans & counters to our picks'
-        : 'Expected enemy target bans & counters to enemy comp',
-      candidates: targetCounterBans,
-    },
-    {
-      id: 'flexPick',
-      title: '2. Flex Denial Bans',
-      subtitle: 'Removes multi-lane flex ambiguity',
-      candidates: flexBans,
+        ? 'Protects our locked picks from hard counters'
+        : 'Counters to enemy picks they may remove',
+      candidates: counterThreatBans,
     },
     {
       id: 'balanceComp',
-      title: '3. Comp Pinch Bans',
+      title: '2. Open-Lane Pinch',
       subtitle:
-        opposingPicks.length > 0
-          ? `Pinches open ${opposingTeamComp.openLanes.slice(0, 2).join('/')} & missing traits`
-          : 'High-impact meta power openers',
-      candidates: compDenialBans,
+        opposingTeamComp.openLanes.length > 0
+          ? `Pinches enemy open ${opposingTeamComp.openLanes.join(' / ')} pool`
+          : 'Remaining high-priority bans',
+      candidates: openLanePinchBans,
     },
   ];
 }

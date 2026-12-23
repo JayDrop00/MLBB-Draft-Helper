@@ -70,40 +70,56 @@ describe('Full App coaching workflow integration', () => {
     );
   });
 
-  it('loads pre-match scouting profiles, surfaces enemy target ban in Phase 1 Banning, and navigates across Scouting & Hero Traits views', async () => {
+  it('starts on Draft Landing setup, hides header in Match Focus Mode after START DRAFT, and confirms Exit Match back to landing', async () => {
     render(<App />);
 
+    // App boots onto the Pre-Match Draft Setup landing page (not directly into live board)
     await waitFor(() => {
-      expect(screen.getByText(/Phase 1/i)).toBeInTheDocument();
+      expect(screen.getByTestId('draft-landing-page')).toBeInTheDocument();
     });
-
-    // Scouted enemy priority ban 'Fanny' surfaces immediately in Bucket 1
-    expect(screen.getAllByText('Fanny').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('expanding-workspace-layout')).not.toBeInTheDocument();
 
     // Switch to Pre-Match Scouting tab and inspect loaded opponent notes
     fireEvent.click(screen.getByRole('button', { name: /Pre-Match Scouting/i }));
     expect(screen.getByDisplayValue('Watch assassin invade')).toBeInTheDocument();
 
-    // Add a new priority target ban ('chip') in Pre-Match Scouting and verify it surfaces live back on Live Draft!
+    // Add a new priority target ban ('chip') in Pre-Match Scouting, return to Live Draft landing
     const banSelect = screen.getByLabelText(/Select priority ban hero/i);
     fireEvent.change(banSelect, { target: { value: 'chip' } });
     fireEvent.click(screen.getByRole('button', { name: /Add Target Ban/i }));
     fireEvent.click(screen.getByRole('button', { name: /Live Draft/i }));
+
+    // Select Pre-Scouted opponent 'Team Liquid' -> enables Data Priority checkbox -> check it -> START DRAFT
+    const opponentSelect = screen.getByLabelText(/Opponent matchup/i);
+    fireEvent.change(opponentSelect, { target: { value: 'enemy-default' } });
+    const priorityCheckbox = screen.getByLabelText(/Prioritize pre-scouted data/i);
+    expect(priorityCheckbox).not.toBeDisabled();
+    fireEvent.click(priorityCheckbox);
+    fireEvent.click(screen.getByTestId('start-draft-btn'));
+
+    // Match Focus Mode: global TopCommandBar headers are completely removed; only minimal Undo + Exit Match remain
+    expect(screen.queryByText(/MLBB DRAFT HQ/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pre-Match Scouting/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('match-focus-controls')).toBeInTheDocument();
+    expect(screen.getByTestId('exit-match-btn')).toBeInTheDocument();
+
+    // Both scouted target bans ('Fanny' and newly added 'Chip') surface in Bucket 1
+    expect(screen.getByTestId('suggestion-bucket-hardCounter')).toHaveTextContent('Fanny');
     expect(screen.getByTestId('suggestion-bucket-hardCounter')).toHaveTextContent('Chip');
 
-    // Lock Turn 1 ban, then verify single-click Reset asks for confirmation instead of wiping immediately (Important #8)
-    fireEvent.click(screen.getAllByTestId('assign-slot-0-fanny')[0]);
-    fireEvent.click(screen.getByTestId('commit-turn-btn'));
+    // Double-click Fanny card to lock Turn 1 ban
+    const fannyCard = screen.getByTestId('suggested-hero-hardCounter-fanny');
+    fireEvent.click(fannyCard);
+    fireEvent.click(screen.getByTestId('suggested-hero-hardCounter-fanny'));
     expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/Fanny|FA/);
 
-    const resetBtn = screen.getByRole('button', { name: /Reset draft/i });
-    fireEvent.click(resetBtn);
-    // Still locked after 1 click — requires confirmation click!
+    // Clicking Exit Match mid-draft asks for confirmation first (never drops match on 1 mis-click)
+    fireEvent.click(screen.getByTestId('exit-match-btn'));
     expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/Fanny|FA/);
-    fireEvent.click(screen.getByRole('button', { name: /Confirm reset draft/i }));
-    expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/ACTIVE/i);
+    fireEvent.click(screen.getByTestId('confirm-exit-match-btn'));
 
-    // Switch to Hero Traits tab and verify 6-trait editor renders
+    // Back on Landing Page with header restored -> navigate to Hero Traits tab
+    expect(screen.getByTestId('draft-landing-page')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Hero Traits/i }));
     expect(screen.getByPlaceholderText(/Search heroes to edit traits/i)).toBeInTheDocument();
   });
@@ -111,7 +127,7 @@ describe('Full App coaching workflow integration', () => {
   it('surfaces visible error alert banner when MLBBDex sync returns an upstream error (Important #6)', async () => {
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByText(/Phase 1/i)).toBeInTheDocument();
+      expect(screen.getByTestId('draft-landing-page')).toBeInTheDocument();
     });
 
     vi.mocked(fetch).mockImplementationOnce(async () =>

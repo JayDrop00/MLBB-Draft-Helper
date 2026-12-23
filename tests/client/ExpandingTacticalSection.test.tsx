@@ -97,9 +97,9 @@ describe('ExpandingTacticalSection dual-slot scoped drag-and-drop (Review Focus 
       .map((el) => el.getAttribute('data-hero-slug'));
     expect(refreshedSlugs).not.toContain(firstSlug);
 
-    // Fill Slot 2 via accessible quick-assign button on next suggestion & commit both picks
-    const assignSlot2Btns = screen.getAllByTestId(/^assign-slot-1-/);
-    fireEvent.click(assignSlot2Btns[0]);
+    // Fill Slot 2 by clicking the next suggested hero card directly & commit both picks
+    const nextSuggestedCards = screen.getAllByTestId(/^suggested-hero-/);
+    fireEvent.click(nextSuggestedCards[0]);
 
     // Pressing Enter while focused on a button (like Clear or Swap) must NOT auto-commit the turn (Critical #1)!
     const swapBtn = screen.getByRole('button', { name: /Swap Pick Slot 1 and Pick Slot 2/i });
@@ -148,8 +148,8 @@ describe('ExpandingTacticalSection dual-slot scoped drag-and-drop (Review Focus 
     expect(banBtn).toBeDisabled();
 
     // Commit Our Ban #1 -> advances to Enemy Ban #1 (1 slot, right side)
-    const assignBtns = screen.getAllByTestId(/^assign-slot-0-/);
-    fireEvent.click(assignBtns[0]);
+    const suggestedBanCards = screen.getAllByTestId(/^suggested-hero-/);
+    fireEvent.click(suggestedBanCards[0]);
     expect(banBtn).not.toBeDisabled();
     fireEvent.click(banBtn);
 
@@ -223,5 +223,107 @@ describe('ExpandingTacticalSection dual-slot scoped drag-and-drop (Review Focus 
     fireEvent.keyDown(modal, { key: '/', bubbles: true });
     expect(document.activeElement).not.toBe(searchInput);
     document.body.removeChild(modal);
+  });
+
+  it('allows staging and locking a ban/pick in the exact same spot on a hero grid tile (2 clicks in place)', () => {
+    render(<Harness startAtDoublePick={false} />);
+
+    // Turn 1: Our Ban #1
+    const fannyTile = screen.getByTestId('grid-hero-fanny');
+    fireEvent.click(fannyTile);
+
+    // Click 1 stages Fanny and flips the same tile to LOCK BAN (still clickable, not committed yet)
+    expect(screen.getByTestId('expanding-drop-slot-0')).toHaveAttribute('data-staged-hero', 'fanny');
+    expect(fannyTile).toHaveTextContent(/LOCK BAN/i);
+    expect(fannyTile).not.toBeDisabled();
+    expect(screen.getByTestId('expanding-workspace-layout')).toHaveAttribute('data-active-side', 'left');
+
+    // Click 2 on the exact same tile immediately locks the ban and advances to Enemy Ban #1!
+    fireEvent.click(fannyTile);
+    expect(screen.getByTestId('left-ban-slot-0')).toHaveTextContent(/Fanny|FA/);
+    expect(screen.getByTestId('expanding-workspace-layout')).toHaveAttribute('data-active-side', 'right');
+  });
+
+  it('removes 6-dot grip and Stage button inside buckets so clicking the whole hero card twice stages and auto-locks', () => {
+    render(<Harness startAtDoublePick={false} />);
+
+    // Turn 1: Our Ban #1 -> grab the first suggested hero card container directly
+    const firstCard = screen.getAllByTestId(/^suggested-hero-/)[0];
+    const testId = firstCard.getAttribute('data-testid')!;
+    const heroSlug = firstCard.getAttribute('data-hero-slug')!;
+
+    // No 6-dot GripVertical icon and no separate Stage button inside the hero card
+    expect(firstCard.querySelector('.lucide-grip-vertical')).toBeNull();
+    expect(screen.queryByTestId(`assign-slot-0-${heroSlug}`)).not.toBeInTheDocument();
+    expect(firstCard).not.toHaveTextContent(/\bStage\b/i);
+
+    // Click 1 anywhere on the card stages the hero and keeps the card pinned with LOCK BAN indicator
+    fireEvent.click(firstCard);
+    expect(screen.getByTestId('expanding-drop-slot-0')).toHaveAttribute('data-staged-hero', heroSlug);
+    const sameCard = screen.getByTestId(testId);
+    expect(sameCard).toHaveTextContent(/LOCK BAN/i);
+
+    // Click 2 on the exact same card container auto-locks the ban and advances to Enemy Ban #1!
+    fireEvent.click(sameCard);
+    expect(screen.getByTestId('expanding-workspace-layout')).toHaveAttribute('data-active-side', 'right');
+  });
+
+  it('allows locking both picks in place on double-pick via hero grid tile once both slots are filled', () => {
+    render(<Harness startAtDoublePick />);
+
+    // Enemy Double Pick (R1 & R2): Click 1 on grid stages Slot 1 -> cannot lock yet
+    const khufraTile = screen.getByTestId('grid-hero-khufra');
+    const rubyTile = screen.getByTestId('grid-hero-ruby');
+    fireEvent.click(khufraTile);
+    expect(screen.getByTestId('expanding-drop-slot-0')).toHaveAttribute('data-staged-hero', 'khufra');
+    expect(khufraTile).toHaveTextContent(/S1/i);
+
+    // Clicking Khufra again while Slot 2 is empty does NOT prematurely advance the turn
+    fireEvent.click(khufraTile);
+    expect(screen.getByTestId('expanding-turn-banner')).toHaveTextContent(/Enemy/i);
+
+    // Clicking Ruby fills Slot 2 -> both staged tiles flip to LOCK BOTH
+    fireEvent.click(rubyTile);
+    expect(screen.getByTestId('expanding-drop-slot-1')).toHaveAttribute('data-staged-hero', 'ruby');
+    expect(rubyTile).toHaveTextContent(/LOCK BOTH/i);
+
+    // Clicking Ruby again in the same spot locks both Enemy picks and advances to Our Double Pick!
+    fireEvent.click(rubyTile);
+    expect(screen.getByTestId('expanding-turn-banner')).toHaveTextContent(/Our/i);
+  });
+
+  it('allows locking both picks in place on double-pick by clicking whole suggestion cards (S1 -> S2 -> click card again to lock)', () => {
+    render(<Harness startAtDoublePick />);
+
+    // Click 1st suggested hero card directly -> stages Slot 1 (no S1/S2 buttons needed)
+    const firstCards = screen.getAllByTestId(/^suggested-hero-/);
+    const firstSlug = firstCards[0].getAttribute('data-hero-slug')!;
+    expect(firstCards[0].querySelector('.lucide-grip-vertical')).toBeNull();
+    fireEvent.click(firstCards[0]);
+    expect(screen.getByTestId('expanding-drop-slot-0')).toHaveAttribute('data-staged-hero', firstSlug);
+
+    // Click 2nd suggested hero card directly -> stages Slot 2 & pins card with LOCK BOTH
+    const secondCard = screen.getAllByTestId(/^suggested-hero-/)[0];
+    const secondCardTestId = secondCard.getAttribute('data-testid')!;
+    const secondSlug = secondCard.getAttribute('data-hero-slug')!;
+    fireEvent.click(secondCard);
+    expect(screen.getByTestId('expanding-drop-slot-1')).toHaveAttribute('data-staged-hero', secondSlug);
+
+    const pinnedSecondCard = screen.getByTestId(secondCardTestId);
+    expect(pinnedSecondCard).toHaveTextContent(/LOCK BOTH/i);
+
+    // Click the same pinned card again -> locks both picks and advances to Our Double Pick (L2 & L3)!
+    fireEvent.click(pinnedSecondCard);
+    expect(screen.getByTestId('expanding-turn-banner')).toHaveTextContent(/Our/i);
+  });
+
+  it('renders 2 compact ban buckets (max 6 candidates each) during Ban Phase with a clean empty note when unscouted', () => {
+    render(<Harness startAtDoublePick={false} />);
+
+    const bucketsGrid = screen.getByTestId('suggestion-buckets-grid');
+    expect(bucketsGrid.className).toContain('md:grid-cols-2');
+    expect(screen.getAllByTestId(/^suggestion-bucket-/)).toHaveLength(2);
+    expect(screen.getByTestId('suggestion-bucket-hardCounter')).toHaveTextContent(/No scouted target bans/i);
+    expect(screen.getAllByTestId(/^suggested-hero-balanceComp-/).length).toBeLessThanOrEqual(6);
   });
 });

@@ -15,6 +15,7 @@ import {
   updateScoutingProfile,
   type CounterSaveInput,
 } from './api';
+import { DraftLandingPage } from './components/DraftLandingPage';
 import { ExpandingTacticalSection } from './components/ExpandingTacticalSection';
 import { HeroCounterManager } from './components/HeroCounterManager';
 import { HeroTraitsManager } from './components/HeroTraitsManager';
@@ -26,7 +27,7 @@ import { Button } from './components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './components/ui/dialog';
 import { Input } from './components/ui/input';
 import { ToastViewport, type ToastItem, type ToastVariant } from './components/ui/toast';
-import { Trash2 } from './components/icons';
+import { LogOut, Trash2, Undo2, X } from './components/icons';
 import {
   clearStagedSlot,
   commitActiveWindow,
@@ -42,6 +43,7 @@ import {
 import { computeTurnIntelligence } from '@shared/suggestion-engine';
 import type {
   CounterEdge,
+  DataPriorityMode,
   ExportBundle,
   HeroOverride,
   HeroRecord,
@@ -68,6 +70,9 @@ export function App() {
 
   const [ourProfileId, setOurProfileId] = useState<string>('');
   const [enemyProfileId, setEnemyProfileId] = useState<string>('');
+  const [dataPriority, setDataPriority] = useState<DataPriorityMode>('meta-first');
+  const [isDraftStarted, setIsDraftStarted] = useState(false);
+  const [confirmingExit, setConfirmingExit] = useState(false);
 
   const [quickScoutingOpen, setQuickScoutingOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -121,9 +126,7 @@ export function App() {
       setSyncStatus(payload.syncStatus);
 
       const firstOur = payload.profiles.find((p) => p.isOurTeam);
-      const firstEnemy = payload.profiles.find((p) => !p.isOurTeam);
       if (firstOur) setOurProfileId(firstOur.id);
-      if (firstEnemy) setEnemyProfileId(firstEnemy.id);
       setIsLoading(false);
     });
     return () => {
@@ -160,9 +163,41 @@ export function App() {
   );
 
   const enemyProfile = useMemo(
-    () => profiles.find((p) => p.id === enemyProfileId) ?? profiles.find((p) => !p.isOurTeam),
+    () => (enemyProfileId ? profiles.find((p) => p.id === enemyProfileId) : undefined),
     [profiles, enemyProfileId]
   );
+
+  const effectiveDataPriority: DataPriorityMode = enemyProfile ? dataPriority : 'meta-first';
+  const metaHeroCount = useMemo(() => heroes.filter((h) => h.isMeta).length, [heroes]);
+
+  useEffect(() => {
+    if (!confirmingExit) return;
+    const timer = window.setTimeout(() => setConfirmingExit(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmingExit]);
+
+  const handleStartDraft = useCallback(() => {
+    setDraftState((prev) => createInitialDraftState(prev.firstPickSide));
+    setConfirmingExit(false);
+    setIsDraftStarted(true);
+  }, []);
+
+  const handleExitMatchNow = useCallback(() => {
+    setConfirmingExit(false);
+    setIsDraftStarted(false);
+    setDraftState((prev) => createInitialDraftState(prev.firstPickSide));
+  }, []);
+
+  const hasMatchProgress =
+    draftState.past.length > 0 || draftState.stagedSlots.some((s) => Boolean(s));
+
+  const handleExitMatchClick = useCallback(() => {
+    if (!hasMatchProgress) {
+      handleExitMatchNow();
+    } else {
+      setConfirmingExit(true);
+    }
+  }, [hasMatchProgress, handleExitMatchNow]);
 
   const heroMap = useMemo(
     () => Object.fromEntries(heroes.map((h) => [h.slug, h])),
@@ -177,8 +212,9 @@ export function App() {
         counters,
         ourProfile,
         enemyProfile,
+        dataPriority: effectiveDataPriority,
       }),
-    [draftState, heroes, counters, ourProfile, enemyProfile]
+    [draftState, heroes, counters, ourProfile, enemyProfile, effectiveDataPriority]
   );
 
   const visibleSyncStatus = useMemo<SyncStatus>(
@@ -370,39 +406,93 @@ export function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
-      <TopCommandBar
-        state={draftState}
-        activeView={activeView}
-        onChangeView={setActiveView}
-        profiles={profiles}
-        ourProfileId={ourProfile?.id ?? ''}
-        enemyProfileId={enemyProfile?.id ?? ''}
-        onSelectOurProfile={setOurProfileId}
-        onSelectEnemyProfile={setEnemyProfileId}
-        onSetFirstPickSide={(side) => setDraftState((prev) => setFirstPickSide(prev, side))}
-        onUndo={() => setDraftState((prev) => undoDraft(prev))}
-        onRedo={() => setDraftState((prev) => redoDraft(prev))}
-        onReset={() => {
-          setDraftState((prev) => resetDraft(prev.firstPickSide));
-          pushToast('Draft board reset.', 'info');
-        }}
-        onOpenSaveModal={() => setSaveModalOpen(true)}
-        onOpenQuickScouting={() => setQuickScoutingOpen(true)}
-        onSyncMlbbDex={handleSyncMlbbDex}
-        isSyncing={isSyncing}
-        syncStatus={visibleSyncStatus}
-        onDismissSyncError={() => setDismissedSyncError(syncStatus.error ?? null)}
-      />
+      {!isDraftStarted && (
+        <TopCommandBar
+          state={draftState}
+          activeView={activeView}
+          onChangeView={setActiveView}
+          profiles={profiles}
+          ourProfileId={ourProfile?.id ?? ''}
+          enemyProfileId={enemyProfile?.id ?? ''}
+          onSelectOurProfile={setOurProfileId}
+          onSelectEnemyProfile={setEnemyProfileId}
+          onSetFirstPickSide={(side) => setDraftState((prev) => setFirstPickSide(prev, side))}
+          onUndo={() => setDraftState((prev) => undoDraft(prev))}
+          onRedo={() => setDraftState((prev) => redoDraft(prev))}
+          onReset={() => {
+            setDraftState((prev) => resetDraft(prev.firstPickSide));
+            pushToast('Draft board reset.', 'info');
+          }}
+          onOpenSaveModal={() => setSaveModalOpen(true)}
+          onOpenQuickScouting={() => setQuickScoutingOpen(true)}
+          onSyncMlbbDex={handleSyncMlbbDex}
+          isSyncing={isSyncing}
+          syncStatus={visibleSyncStatus}
+          onDismissSyncError={() => setDismissedSyncError(syncStatus.error ?? null)}
+          showMatchControlStrip={false}
+        />
+      )}
 
-      {activeView === 'draft' && (
+      {isDraftStarted && (
         <div className="flex flex-1 flex-col">
+          {/* Ultra-minimal Match Focus Bar: Undo + Exit Match only */}
+          <div
+            data-testid="match-focus-controls"
+            className="mx-auto flex w-full max-w-[1800px] items-center justify-end gap-1.5 px-3 pt-1.5"
+          >
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => setDraftState((prev) => undoDraft(prev))}
+              disabled={draftState.past.length === 0}
+              aria-label="Undo last turn"
+            >
+              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Undo</span>
+            </Button>
+
+            {confirmingExit ? (
+              <div className="flex items-center gap-1 rounded-md border border-enemy/50 bg-enemy/10 px-1 py-0.5">
+                <Button
+                  variant="destructive"
+                  size="xs"
+                  data-testid="confirm-exit-match-btn"
+                  aria-label="Confirm exit match"
+                  onClick={handleExitMatchNow}
+                >
+                  Confirm Exit
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingExit(false)}
+                  aria-label="Cancel exit match"
+                  className="cursor-pointer rounded p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink-primary"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <Button
+                variant="outline"
+                size="xs"
+                data-testid="exit-match-btn"
+                aria-label="Exit match"
+                onClick={handleExitMatchClick}
+                className="border-enemy/45 text-enemy hover:bg-enemy/15 hover:text-ink-primary"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Exit Match</span>
+              </Button>
+            )}
+          </div>
+
           <UpperDraftArena
             state={draftState}
             heroMap={heroMap}
             leftComp={intel.ourTeamComp}
             rightComp={intel.enemyTeamComp}
             ourTeamName={ourProfile?.name ?? 'Our Team'}
-            enemyTeamName={enemyProfile?.name ?? 'Enemy Team'}
+            enemyTeamName={enemyProfile?.name ?? 'Unknown Team'}
           />
 
           <ExpandingTacticalSection
@@ -422,15 +512,35 @@ export function App() {
             }
             onSwapSlots={() => setDraftState((prev) => swapStagedSlots(prev))}
             onCommit={() => setDraftState((prev) => commitActiveWindow(prev))}
+            onOpenSaveModal={() => setSaveModalOpen(true)}
+            onExitMatch={handleExitMatchNow}
           />
         </div>
       )}
 
-      {activeView === 'scouting' && (
+      {!isDraftStarted && activeView === 'draft' && (
+        <DraftLandingPage
+          profiles={profiles}
+          ourProfileId={ourProfile?.id ?? ''}
+          enemyProfileId={enemyProfileId}
+          firstPickSide={draftState.firstPickSide}
+          dataPriority={dataPriority}
+          metaHeroCount={metaHeroCount}
+          onSelectOurProfile={setOurProfileId}
+          onSelectEnemyProfile={setEnemyProfileId}
+          onSetFirstPickSide={(side) => setDraftState((prev) => setFirstPickSide(prev, side))}
+          onSetDataPriority={setDataPriority}
+          onStartDraft={handleStartDraft}
+        />
+      )}
+
+      {!isDraftStarted && activeView === 'scouting' && (
         <ScoutingManager
           heroes={heroes}
           profiles={profiles}
-          initialSelectedProfileId={enemyProfile?.id ?? ourProfile?.id ?? ''}
+          initialSelectedProfileId={
+            enemyProfile?.id ?? profiles.find((p) => !p.isOurTeam)?.id ?? ourProfile?.id ?? ''
+          }
           onCreateProfile={handleCreateProfile}
           onUpdateProfile={handleUpdateProfile}
           onDeleteProfile={handleDeleteProfile}
@@ -439,7 +549,7 @@ export function App() {
         />
       )}
 
-      {activeView === 'traits' && (
+      {!isDraftStarted && activeView === 'traits' && (
         <HeroTraitsManager
           heroes={heroes}
           syncStatus={syncStatus}
@@ -449,7 +559,7 @@ export function App() {
         />
       )}
 
-      {activeView === 'counters' && (
+      {!isDraftStarted && activeView === 'counters' && (
         <HeroCounterManager
           heroes={heroes}
           counters={counters}

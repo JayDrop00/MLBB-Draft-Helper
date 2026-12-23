@@ -47,6 +47,7 @@ export interface TopCommandBarProps {
   isSyncing: boolean;
   syncStatus: SyncStatus;
   onDismissSyncError?: () => void;
+  showMatchControlStrip?: boolean;
 }
 
 const NAV_ITEMS: { id: ActiveAppView; label: string; icon: typeof Swords }[] = [
@@ -75,6 +76,7 @@ export function TopCommandBar({
   isSyncing,
   syncStatus,
   onDismissSyncError,
+  showMatchControlStrip = true,
 }: TopCommandBarProps) {
   const [confirmingReset, setConfirmingReset] = useState(false);
 
@@ -194,8 +196,8 @@ export function TopCommandBar({
         </div>
       </div>
 
-      {/* Row 2 — Live Match Control Strip (shown on Live Draft view) */}
-      {activeView === 'draft' && (
+      {/* Row 2 — Live Match Control Strip (shown on Live Draft view when enabled) */}
+      {activeView === 'draft' && showMatchControlStrip && (
         <div className="border-t border-tactical-border/70 bg-canvas/85">
           <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-1.5 px-3 py-1.5">
             {/* Matchup Selectors + First Pick Toggle */}

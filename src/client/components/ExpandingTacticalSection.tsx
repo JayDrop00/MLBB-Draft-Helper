@@ -6,11 +6,12 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
-  GripVertical,
   Layers,
   Lock,
+  LogOut,
   Maximize2,
   Minimize2,
+  Save,
   Scale,
   Search,
   ShieldAlert,
@@ -38,6 +39,7 @@ import {
   type DraftState,
   type HeroRecord,
   type Lane,
+  type SuggestedHeroCandidate,
   type SuggestionBucketId,
   type TeamScoutingProfile,
   type TurnIntelligence,
@@ -58,6 +60,8 @@ export interface ExpandingTacticalSectionProps {
   onClearSlot: (slotOffset: number) => void;
   onSwapSlots: () => void;
   onCommit: () => void;
+  onOpenSaveModal?: () => void;
+  onExitMatch?: () => void;
 }
 
 const BUCKET_ICONS: Record<SuggestionBucketId, typeof Crosshair> = {
@@ -77,6 +81,8 @@ export function ExpandingTacticalSection({
   onClearSlot,
   onSwapSlots,
   onCommit,
+  onOpenSaveModal,
+  onExitMatch,
 }: ExpandingTacticalSectionProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [laneFilter, setLaneFilter] = useState<Lane | 'ALL'>('ALL');
@@ -87,6 +93,11 @@ export function ExpandingTacticalSection({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showInspectorStrip, setShowInspectorStrip] = useState(true);
   const [confirmedSlugs, setConfirmedSlugs] = useState<[string | null, string | null]>([null, null]);
+  const [pinnedStagedCard, setPinnedStagedCard] = useState<{
+    bucketId: SuggestionBucketId;
+    index: number;
+    candidate: SuggestedHeroCandidate;
+  } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -101,6 +112,8 @@ export function ExpandingTacticalSection({
 
   useEffect(() => {
     setConfirmedSlugs([null, null]);
+    setPinnedStagedCard(null);
+    setSearchQuery('');
   }, [state.windowIndex, state.firstPickSide]);
 
   const activeProfile = isOurTurn ? ourProfile : enemyProfile;
@@ -235,8 +248,24 @@ export function ExpandingTacticalSection({
             All 20 Tournament Turns Locked
           </h2>
           <p className="mt-1 text-xs text-ink-secondary">
-            Review both 6-trait team compositions above, use Undo to explore alternate branches, or click Save in the match bar to log this draft.
+            Review both 6-trait team compositions above, use Undo to explore alternate branches, or save this draft before exiting.
           </p>
+          {(onOpenSaveModal || onExitMatch) && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {onOpenSaveModal && (
+                <Button variant="outline" size="sm" onClick={onOpenSaveModal}>
+                  <Save className="h-3.5 w-3.5 text-positive" aria-hidden="true" />
+                  <span>Save Draft Snapshot</span>
+                </Button>
+              )}
+              {onExitMatch && (
+                <Button variant="ally" size="sm" onClick={onExitMatch}>
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Exit Match</span>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </section>
     );
@@ -288,6 +317,30 @@ export function ExpandingTacticalSection({
       : isDoublePick
         ? 'DOUBLE PICK'
         : 'SINGLE PICK';
+
+  const lockActionLabel = isDoublePick
+    ? 'Lock Both'
+    : activeWindow.action === 'ban'
+      ? 'Lock Ban'
+      : 'Lock Pick';
+
+  const gridLockLabel = isDoublePick
+    ? 'LOCK BOTH'
+    : activeWindow.action === 'ban'
+      ? 'LOCK BAN'
+      : 'LOCK PICK';
+
+  // Keep the clicked suggestion card pinned in place once all active slots are filled
+  // so coaches can click a second time in the exact same spot to lock without moving the mouse.
+  // While Slot 2 is still empty on a double-pick (canCommit === false), let buckets recalculate live.
+  const activePinnedCard =
+    canCommit &&
+    pinnedStagedCard &&
+    state.stagedSlots.includes(pinnedStagedCard.candidate.hero.slug)
+      ? pinnedStagedCard
+      : null;
+
+  const isBanPhase = activeWindow.action === 'ban';
 
   return (
     <section
@@ -625,7 +678,16 @@ export function ExpandingTacticalSection({
                           </div>
                         </div>
 
-                        {!unavailableSlugs.has(inspectedHero.slug) && (
+                        {state.stagedSlots.includes(inspectedHero.slug) && canCommit ? (
+                          <Button
+                            variant="amber"
+                            size="xs"
+                            onClick={onCommit}
+                          >
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            <span>{lockActionLabel}</span>
+                          </Button>
+                        ) : !unavailableSlugs.has(inspectedHero.slug) ? (
                           <Button
                             variant="ally"
                             size="xs"
@@ -633,7 +695,7 @@ export function ExpandingTacticalSection({
                           >
                             Stage Next Slot
                           </Button>
-                        )}
+                        ) : null}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1">
@@ -661,8 +723,14 @@ export function ExpandingTacticalSection({
 
           {/* Workspace Body: 3 Scrollable Suggestion Buckets on Top, Full-Width Hero List with Filters Below */}
           <div className="flex flex-1 flex-col gap-2.5 p-2.5">
-            {/* 3 Scrollable Suggested Pick/Ban Buckets */}
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            {/* Scrollable Suggested Pick/Ban Buckets (2 tight buckets on Ban Phase, 3 on Pick Phase) */}
+            <div
+              data-testid="suggestion-buckets-grid"
+              className={cn(
+                'grid grid-cols-1 gap-2.5',
+                intel.buckets.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'
+              )}
+            >
               {intel.buckets.map((bucket) => {
                 const BucketIcon = BUCKET_ICONS[bucket.id];
                 const topBorderAccent =
@@ -670,13 +738,37 @@ export function ExpandingTacticalSection({
                     ? 'border-t-enemy'
                     : bucket.id === 'flexPick'
                       ? 'border-t-ally'
-                      : 'border-t-positive';
+                      : isBanPhase
+                        ? 'border-t-clock'
+                        : 'border-t-positive';
                 const iconColor =
                   bucket.id === 'hardCounter'
                     ? 'text-enemy'
                     : bucket.id === 'flexPick'
                       ? 'text-ally'
-                      : 'text-positive';
+                      : isBanPhase
+                        ? 'text-clock'
+                        : 'text-positive';
+
+                const displayedCandidates =
+                  activePinnedCard &&
+                  activePinnedCard.bucketId === bucket.id &&
+                  !bucket.candidates.some(
+                    (c) => c.hero.slug === activePinnedCard.candidate.hero.slug
+                  )
+                    ? [
+                        ...bucket.candidates.slice(0, activePinnedCard.index),
+                        activePinnedCard.candidate,
+                        ...bucket.candidates.slice(activePinnedCard.index),
+                      ]
+                    : bucket.candidates;
+
+                const emptyBucketNote =
+                  isBanPhase && bucket.id === 'hardCounter'
+                    ? activeWindow.phase === 'phase1-ban'
+                      ? 'No scouted target bans yet — add them in Pre-Match Scouting or ban from Meta OP.'
+                      : 'No hard-counter threats found vs locked picks — check Open-Lane Pinch.'
+                    : 'No hero suggestions for this category.';
 
                 return (
                   <div
@@ -699,7 +791,7 @@ export function ExpandingTacticalSection({
                           </h3>
                         </div>
                         <span className="font-mono-num shrink-0 rounded-md border border-tactical-border/80 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
-                          {bucket.candidates.length}
+                          {displayedCandidates.length}
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-[10px] text-ink-secondary">
@@ -710,34 +802,73 @@ export function ExpandingTacticalSection({
                     <div
                       data-testid={`bucket-scroll-${bucket.id}`}
                       className={cn(
-                        'flex flex-col gap-1.5 overflow-y-auto pr-1',
+                        'overflow-y-auto pr-1',
+                        isBanPhase
+                          ? 'grid grid-cols-1 gap-1.5 xl:grid-cols-2'
+                          : 'flex flex-col gap-1.5',
                         isExpanded ? 'max-h-[420px]' : 'max-h-[280px]'
                       )}
                     >
-                      {bucket.candidates.map((candidate) => {
+                      {displayedCandidates.length === 0 && (
+                        <div className="col-span-full rounded-lg border border-dashed border-tactical-border/80 bg-panel/50 px-3 py-4 text-center text-[11px] text-ink-secondary">
+                          {emptyBucketNote}
+                        </div>
+                      )}
+
+                      {displayedCandidates.map((candidate, candidateIdx) => {
                         const { hero } = candidate;
                         const isInspected = inspectedHero?.slug === hero.slug;
+                        const isPinnedReady = Boolean(
+                          canCommit && state.stagedSlots.includes(hero.slug)
+                        );
                         return (
-                          <div
+                          <button
                             key={hero.slug}
+                            type="button"
                             data-testid={`suggested-hero-${bucket.id}-${hero.slug}`}
                             data-hero-slug={hero.slug}
-                            draggable
-                            onDragStart={(e) => handleHeroDragStart(e, hero.slug)}
-                            onClick={() => setInspectedSlug(hero.slug)}
+                            draggable={!isPinnedReady}
+                            onDragStart={(e) => !isPinnedReady && handleHeroDragStart(e, hero.slug)}
+                            onMouseEnter={() => setInspectedSlug(hero.slug)}
+                            onFocus={() => setInspectedSlug(hero.slug)}
+                            aria-label={
+                              isPinnedReady
+                                ? `${lockActionLabel} ${hero.name}`
+                                : `Stage ${hero.name}`
+                            }
+                            title={
+                              isPinnedReady
+                                ? `Click again to ${lockActionLabel}`
+                                : `Click to stage ${hero.name} (click twice to ${lockActionLabel.toLowerCase()})`
+                            }
+                            onClick={() => {
+                              setInspectedSlug(hero.slug);
+                              if (isPinnedReady) {
+                                onCommit();
+                                return;
+                              }
+                              setPinnedStagedCard({
+                                bucketId: bucket.id,
+                                index: candidateIdx,
+                                candidate,
+                              });
+                              if (isDoublePick) {
+                                onStageNextSlot(hero.slug);
+                              } else {
+                                onStageInSlot(0, hero.slug);
+                              }
+                            }}
                             className={cn(
-                              'group flex cursor-grab flex-col gap-1.5 rounded-lg border p-2 transition-colors duration-150 active:cursor-grabbing',
-                              isInspected
-                                ? 'border-ally/65 bg-elevated'
-                                : 'border-tactical-border/80 bg-panel hover:border-ally/45 hover:bg-elevated/80'
+                              'group flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
+                              isPinnedReady
+                                ? 'border-clock bg-clock/20 ring-2 ring-clock hover:bg-clock/30'
+                                : isInspected
+                                  ? 'border-ally/65 bg-elevated hover:border-ally'
+                                  : 'border-tactical-border/80 bg-panel hover:border-ally/55 hover:bg-elevated/85'
                             )}
                           >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <div className="flex items-center gap-2 overflow-hidden">
-                                <GripVertical
-                                  className="h-3.5 w-3.5 shrink-0 text-ink-muted group-hover:text-ink-secondary"
-                                  aria-hidden="true"
-                                />
+                            <div className="flex w-full items-center justify-between gap-1.5">
+                              <div className="flex min-w-0 items-center gap-2 overflow-hidden">
                                 <HeroAvatar hero={hero} size="sm" />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1">
@@ -763,54 +894,12 @@ export function ExpandingTacticalSection({
                                 </div>
                               </div>
 
-                              {/* Accessible Zero-Drag Slot Assignment Buttons */}
-                              <div className="flex shrink-0 items-center gap-1">
-                                {isDoublePick ? (
-                                  <>
-                                    <Button
-                                      variant="secondary"
-                                      size="xs"
-                                      data-testid={`assign-slot-0-${hero.slug}`}
-                                      aria-label={`Stage ${hero.name} in Slot 1`}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onStageInSlot(0, hero.slug);
-                                        setInspectedSlug(hero.slug);
-                                      }}
-                                    >
-                                      S1
-                                    </Button>
-                                    <Button
-                                      variant="secondary"
-                                      size="xs"
-                                      data-testid={`assign-slot-1-${hero.slug}`}
-                                      aria-label={`Stage ${hero.name} in Slot 2`}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onStageInSlot(1, hero.slug);
-                                        setInspectedSlug(hero.slug);
-                                      }}
-                                    >
-                                      S2
-                                    </Button>
-                                  </>
-                                ) : (
-                                  <Button
-                                    variant="secondary"
-                                    size="xs"
-                                    data-testid={`assign-slot-0-${hero.slug}`}
-                                    aria-label={`Stage ${hero.name}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onStageInSlot(0, hero.slug);
-                                      setInspectedSlug(hero.slug);
-                                    }}
-                                  >
-                                    <Check className="h-3 w-3" aria-hidden="true" />
-                                    <span>Stage</span>
-                                  </Button>
-                                )}
-                              </div>
+                              {isPinnedReady && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-clock bg-clock px-2 py-0.5 font-display text-[10px] font-bold tracking-wider text-canvas">
+                                  <Lock className="h-3 w-3" aria-hidden="true" />
+                                  <span>{gridLockLabel}</span>
+                                </span>
+                              )}
                             </div>
 
                             {/* Transparent Reason Pills */}
@@ -824,7 +913,7 @@ export function ExpandingTacticalSection({
                                 </span>
                               ))}
                             </div>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -964,7 +1053,9 @@ export function ExpandingTacticalSection({
               >
                 {filteredHeroes.map((hero) => {
                   const isCommitted = committedSlugs.has(hero.slug);
-                  const isStaged = state.stagedSlots.includes(hero.slug);
+                  const stagedSlotIdx = state.stagedSlots.indexOf(hero.slug);
+                  const isStaged = stagedSlotIdx !== -1;
+                  const isStagedAndLockable = isStaged && canCommit;
                   const isUnavailable = isCommitted || isStaged;
                   const isComfort = comfortSlugs.has(hero.slug);
                   const isTargetBan = targetBanSlugs.has(hero.slug);
@@ -979,17 +1070,31 @@ export function ExpandingTacticalSection({
                       onDragStart={(e) => !isUnavailable && handleHeroDragStart(e, hero.slug)}
                       onClick={() => {
                         setInspectedSlug(hero.slug);
-                        if (!isUnavailable) {
+                        if (isCommitted) return;
+                        if (isStagedAndLockable) {
+                          onCommit();
+                          return;
+                        }
+                        if (!isStaged) {
                           onStageNextSlot(hero.slug);
                         }
                       }}
+                      title={
+                        isStagedAndLockable
+                          ? `Click again to ${lockActionLabel}`
+                          : isStaged
+                            ? `Staged in Slot ${stagedSlotIdx + 1} — select 2nd hero to lock`
+                            : undefined
+                      }
                       className={cn(
                         'relative flex flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ally',
                         isCommitted
                           ? 'cursor-not-allowed border-tactical-border/40 bg-panel/35 opacity-35'
-                          : isStaged
-                            ? 'border-clock bg-clock/15 ring-1 ring-clock'
-                            : 'cursor-grab border-tactical-border/75 bg-panel hover:border-ally/60 hover:bg-elevated active:cursor-grabbing'
+                          : isStagedAndLockable
+                            ? 'cursor-pointer border-clock bg-clock/20 ring-2 ring-clock hover:bg-clock/30'
+                            : isStaged
+                              ? 'border-clock/80 bg-clock/10 ring-1 ring-clock/60'
+                              : 'cursor-grab border-tactical-border/75 bg-panel hover:border-ally/60 hover:bg-elevated active:cursor-grabbing'
                       )}
                     >
                       {(isComfort || isTargetBan || hero.isMeta) && !isCommitted && (
@@ -1021,8 +1126,15 @@ export function ExpandingTacticalSection({
                         {hero.name}
                       </span>
                       <span className="flex w-full items-center justify-center gap-1 truncate text-[9px] text-ink-secondary">
-                        {isStaged ? (
-                          <span className="font-semibold text-[#FCD34D]">STAGED</span>
+                        {isStagedAndLockable ? (
+                          <span className="inline-flex items-center gap-0.5 font-bold tracking-wide text-[#FCD34D]">
+                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                            {gridLockLabel}
+                          </span>
+                        ) : isStaged ? (
+                          <span className="font-semibold text-[#FCD34D]">
+                            S{stagedSlotIdx + 1} • STAGED
+                          </span>
                         ) : (
                           <LaneIconRow lanes={hero.lanes.slice(0, 2)} size={11} />
                         )}
